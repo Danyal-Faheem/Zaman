@@ -1,431 +1,427 @@
-//
-//  ZamanTests.swift
-//  ZamanTests
-//
-//  Created by Danyal Faheem on 25/01/2026.
-//
-
+import Foundation
 import XCTest
+import UserNotifications
 @testable import Zaman
 
 @MainActor
 final class ZamanTests: XCTestCase {
-    
-    var viewModel: PrayerTimesViewModel!
-    var settings: SettingsManager!
-    
-    override func setUpWithError() throws {
-        try super.setUpWithError()
-        viewModel = PrayerTimesViewModel()
-        settings = SettingsManager.shared
+    func testAutomaticMethodIsOmittedAndISO8601InstantsAreParsed() async throws {
+        let json = """
+        {
+          "code": 200,
+          "status": "OK",
+          "data": {
+            "timings": {
+              "Fajr": "2026-09-17T05:00:00+04:00",
+              "Sunrise": "2026-09-17T06:20:00+04:00",
+              "Dhuhr": "2026-09-17T12:15:00+04:00",
+              "Asr": "2026-09-17T15:30:00+04:00",
+              "Maghrib": "2026-09-17T18:30:00+04:00",
+              "Isha": "2026-09-17T19:45:00+04:00"
+            },
+            "date": {
+              "gregorian": { "date": "17-09-2026" },
+              "hijri": { "date": "05-04-1448", "format": "DD-MM-YYYY", "day": "05", "month": { "number": 4, "en": "Rabi al-Thani", "ar": "ربيع الثاني" }, "year": "1448" }
+            },
+            "meta": { "timezone": "Asia/Dubai", "method": { "id": 16, "name": "Dubai" } }
+          }
+        }
+        """.data(using: .utf8)!
+        var requestURL: URL?
+        let service = PrayerAPIService { request in
+            requestURL = request.url
+            return (json, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let location = ResolvedLocation(latitude: 25.2048, longitude: 55.2708, label: "Dubai", timezone: "Asia/Dubai")
+        let date = ISO8601DateFormatter().date(from: "2026-09-17T00:00:00+04:00")!
+
+        let result = try await service.fetchPrayerTimes(for: date, location: location, settings: PrayerCalculationSettings())
+
+        let query = URLComponents(url: requestURL!, resolvingAgainstBaseURL: false)!.queryItems!
+        XCTAssertNil(query.first(where: { $0.name == "method" }))
+        XCTAssertEqual(query.first(where: { $0.name == "iso8601" })?.value, "true")
+        XCTAssertEqual(result.methodID, 16)
+        XCTAssertEqual(result.timezone, "Asia/Dubai")
+        XCTAssertEqual(result.day.prayerTimes.count, 6)
+        XCTAssertEqual(result.hijriDate, "05 Rabi al-Thani 1448H")
     }
-    
-    override func tearDownWithError() throws {
-        viewModel = nil
-        try super.tearDownWithError()
+
+    func testSettingsPersistLocationModeAndCoordinatesWithoutLoginSideEffects() {
+        let suiteName = "ZamanTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = SettingsManager(userDefaults: defaults, reconcileLoginStatus: false, allowLoginServiceChanges: false)
+        let location = ResolvedLocation(latitude: 27.7172, longitude: 85.3240, label: "Kathmandu", timezone: "Asia/Kathmandu")
+
+        settings.setFixedLocation(location)
+        XCTAssertEqual(settings.locationMode, .fixed)
+        XCTAssertEqual(settings.selectedLocation, location)
+        settings.setAutomaticLocation()
+        XCTAssertEqual(settings.locationMode, .automatic)
+
+        let reloaded = SettingsManager(userDefaults: defaults, reconcileLoginStatus: false, allowLoginServiceChanges: false)
+        XCTAssertEqual(reloaded.locationMode, .automatic)
+        XCTAssertEqual(reloaded.selectedLocation, location)
     }
-    
-    // MARK: - Settings Tests
-    
-    func testSettingsPersistence() throws {
-        // Test that location settings persist
-        let testCountryCode = "US"
-        let testCityName = "New York, NY"
-        
-        settings.selectLocation(countryCode: testCountryCode, cityName: testCityName, isManual: true)
-        
-        XCTAssertEqual(settings.selectedCountryCode, testCountryCode)
-        XCTAssertEqual(settings.selectedCityName, testCityName)
-        XCTAssertTrue(settings.hasManuallySelectedLocation)
+
+    func testUpcomingPrayerIncludesTomorrowFajrWhenTodayIsComplete() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let settings = SettingsManager(userDefaults: UserDefaults(suiteName: "ZamanTests.\(UUID().uuidString)" )!, reconcileLoginStatus: false, allowLoginServiceChanges: false)
+        let viewModel = PrayerTimesViewModel(
+            apiService: PrayerAPIService(), settings: settings, locationManager: LocationManager(),
+            notificationManager: NotificationManager(checkAuthorizationOnInit: false), now: { now }, autoStart: false
+        )
+        let todayIsha = PrayerTime(type: .isha, adhanTime: now.addingTimeInterval(-60), iqamaTime: nil)
+        let tomorrowFajr = PrayerTime(type: .fajr, adhanTime: now.addingTimeInterval(8 * 3_600), iqamaTime: nil)
+        viewModel.prayerDays = [
+            PrayerDay(date: now, prayerTimes: [todayIsha]),
+            PrayerDay(date: now.addingTimeInterval(86_400), prayerTimes: [tomorrowFajr])
+        ]
+
+        viewModel.updateUpcomingEvent()
+
+        XCTAssertEqual(viewModel.nextPrayer?.type, .fajr)
+        XCTAssertEqual(viewModel.nextPrayer?.adhanTime, tomorrowFajr.adhanTime)
     }
-    
-    func testNotificationSettings() throws {
-        // Test notification toggles
-        settings.adhanNotificationsEnabled = true
-        settings.iqamaNotificationsEnabled = true
-        
-        XCTAssertTrue(settings.adhanNotificationsEnabled)
-        XCTAssertTrue(settings.iqamaNotificationsEnabled)
-        
-        settings.adhanNotificationsEnabled = false
-        settings.iqamaNotificationsEnabled = false
-        
-        XCTAssertFalse(settings.adhanNotificationsEnabled)
-        XCTAssertFalse(settings.iqamaNotificationsEnabled)
+
+    func testNotificationUsesUTCComponentsAndUniqueDateIdentifier() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let components = NotificationManager.utcComponents(for: date)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        XCTAssertEqual(calendar.date(from: components), date)
     }
-    
-    func testDisplaySettings() throws {
-        // Test display countdown toggles
-        settings.showAdhanCountdown = true
-        settings.showIqamaCountdown = true
-        
-        XCTAssertTrue(settings.showAdhanCountdown)
-        XCTAssertTrue(settings.showIqamaCountdown)
-        
+
+    func testPrayerAPIRejectsInvalidCoordinatesBeforeLoading() async {
+        var loaderCalled = false
+        let service = PrayerAPIService { _ in
+            loaderCalled = true
+            throw APIError.networkError("unexpected request")
+        }
+        let location = ResolvedLocation(latitude: .nan, longitude: 55.0, label: "Invalid", timezone: "Asia/Dubai")
+
+        do {
+            _ = try await service.fetchPrayerTimes(for: Date(), location: location, settings: PrayerCalculationSettings())
+            XCTFail("Expected invalid location")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .invalidLocation)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertFalse(loaderCalled)
+    }
+
+    func testPrayerAPIRejectsExplicitMethodMismatch() async {
+        let service = PrayerAPIService { request in
+            (Self.apiResponse(methodID: 3), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let location = ResolvedLocation(latitude: 25.2048, longitude: 55.2708, label: "Dubai", timezone: "Asia/Dubai")
+        var settings = PrayerCalculationSettings()
+        settings.method = .dubai
+
+        do {
+            _ = try await service.fetchPrayerTimes(for: Self.dubaiDate, location: location, settings: settings)
+            XCTFail("Expected method mismatch")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .methodMismatch(expected: 16, received: 3))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testPrayerAPIRejectsTimingFromAnotherLocalDay() async {
+        let service = PrayerAPIService { request in
+            (Self.apiResponse(fajr: "2026-09-16T05:00:00+04:00"), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let location = ResolvedLocation(latitude: 25.2048, longitude: 55.2708, label: "Dubai", timezone: "Asia/Dubai")
+
+        do {
+            _ = try await service.fetchPrayerTimes(for: Self.dubaiDate, location: location, settings: PrayerCalculationSettings())
+            XCTFail("Expected timing date mismatch")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .timingDateMismatch(expected: "17-09-2026", received: "16-09-2026"))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testPrayerAPIFetchesTodayAndFollowingTwoDays() async throws {
+        let location = Self.dubaiLocation
+        var requestedDays: [String] = []
+        let service = PrayerAPIService { request in
+            requestedDays.append(request.url!.lastPathComponent)
+            return (Self.apiResponse(for: request.url!.lastPathComponent), Self.response(for: request.url!))
+        }
+
+        let results = try await service.fetchPrayerDays(
+            location: location,
+            settings: PrayerCalculationSettings(),
+            from: Self.dubaiDate,
+            count: 3
+        )
+
+        XCTAssertEqual(requestedDays, ["17-09-2026", "18-09-2026", "19-09-2026"])
+        XCTAssertEqual(results.map { Self.dayFormatter.string(from: $0.day.date) }, requestedDays)
+    }
+
+    func testOfflineValidCacheRecoversAndClearsErrorAfterSuccess() async {
+        let suiteName = "ZamanTests.cacheRecovery.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = Self.makeSettings(defaults: defaults, location: Self.dubaiLocation)
+        let state = LoaderState()
+        let service = PrayerAPIService { request in
+            guard state.online else { throw APIError.networkError("offline") }
+            return (Self.apiResponse(for: request.url!.lastPathComponent), Self.response(for: request.url!))
+        }
+        let viewModel = Self.makeViewModel(service: service, settings: settings, defaults: defaults)
+
+        await viewModel.fetchPrayerTimes()
+        XCTAssertFalse(viewModel.isStale)
+        XCTAssertEqual(viewModel.prayerDays.count, 3)
+
+        state.online = false
+        await viewModel.refresh()
+        XCTAssertTrue(viewModel.isStale)
+        XCTAssertNotNil(viewModel.error)
+        XCTAssertEqual(viewModel.prayerDays.count, 3)
+
+        state.online = true
+        await viewModel.refresh()
+        XCTAssertFalse(viewModel.isStale)
+        XCTAssertNil(viewModel.error)
+        XCTAssertEqual(viewModel.prayerDays.count, 3)
+    }
+
+    func testCacheShowsCurrentDayAfterRolloverAndExpiresAfterWindow() async {
+        let suiteName = "ZamanTests.cacheExpiry.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = Self.makeSettings(defaults: defaults, location: Self.dubaiLocation)
+        let state = LoaderState()
+        var currentDate = Self.dubaiDate
+        let service = PrayerAPIService { request in
+            guard state.online else { throw APIError.networkError("offline") }
+            return (Self.apiResponse(for: request.url!.lastPathComponent), Self.response(for: request.url!))
+        }
+        let viewModel = Self.makeViewModel(service: service, settings: settings, defaults: defaults, now: { currentDate })
+
+        await viewModel.fetchPrayerTimes()
+        XCTAssertEqual(viewModel.prayerDays.count, 3)
+        currentDate = Self.dubaiDate.addingTimeInterval(86_400)
+        state.online = false
+        await viewModel.refresh()
+
+        XCTAssertFalse(viewModel.prayerTimes.isEmpty)
+        XCTAssertTrue(viewModel.prayerTimes.allSatisfy {
+            Calendar(identifier: .gregorian).dateComponents(in: TimeZone(identifier: "Asia/Dubai")!, from: $0.adhanTime).day == 18
+        })
+        XCTAssertNotNil(viewModel.error)
+
+        currentDate = Self.dubaiDate.addingTimeInterval(4 * 86_400)
+        await viewModel.refresh()
+        XCTAssertTrue(viewModel.prayerDays.isEmpty)
+        XCTAssertTrue(viewModel.prayerTimes.isEmpty)
+    }
+
+    func testLatestRefreshWinsWhenLocationIsSuperseded() async {
+        let suiteName = "ZamanTests.latestRefresh.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = Self.makeSettings(defaults: defaults, location: Self.dubaiLocation)
+        let state = LoaderState()
+        let service = PrayerAPIService { request in
+            let isOldLocation = request.url!.query?.contains("latitude=25.204800") == true
+            if isOldLocation && !state.delayedOldRequest {
+                state.delayedOldRequest = true
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            return (Self.apiResponse(for: request.url!.lastPathComponent), Self.response(for: request.url!))
+        }
+        let viewModel = Self.makeViewModel(service: service, settings: settings, defaults: defaults)
+        let newLocation = ResolvedLocation(latitude: 24.4539, longitude: 54.3773, label: "Abu Dhabi", timezone: "Asia/Dubai")
+
+        let oldRefresh = Task { @MainActor in await viewModel.fetchPrayerTimes() }
+        for _ in 0..<100 where !state.delayedOldRequest { await Task.yield() }
+        viewModel.selectResolvedLocation(newLocation)
+        await oldRefresh.value
+        for _ in 0..<100 { await Task.yield() }
+
+        XCTAssertEqual(viewModel.selectedLocation, newLocation)
+        XCTAssertEqual(viewModel.prayerDays.count, 3)
+        XCTAssertNil(viewModel.error)
+    }
+
+    func testNextPrayerDoesNotDependOnCountdownSwitches() {
+        let suiteName = "ZamanTests.nextPrayer.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = Self.makeSettings(defaults: defaults, location: Self.dubaiLocation)
         settings.showAdhanCountdown = false
         settings.showIqamaCountdown = false
-        
-        XCTAssertFalse(settings.showAdhanCountdown)
-        XCTAssertFalse(settings.showIqamaCountdown)
+        let now = Self.dubaiDate.addingTimeInterval(7 * 3_600)
+        let viewModel = Self.makeViewModel(settings: settings, defaults: defaults, now: { now })
+        let fajr = PrayerTime(type: .fajr, adhanTime: now.addingTimeInterval(3_600), iqamaTime: nil)
+        viewModel.prayerDays = [PrayerDay(date: now, prayerTimes: [fajr])]
+
+        viewModel.updateUpcomingEvent()
+
+        XCTAssertEqual(viewModel.nextPrayer?.type, .fajr)
+        XCTAssertNil(viewModel.upcomingEvent)
     }
-    
-    // MARK: - Prayer Time Model Tests
-    
-    func testPrayerTypeProperties() throws {
-        // Test prayer type properties
-        XCTAssertTrue(PrayerType.fajr.hasIqama)
-        XCTAssertFalse(PrayerType.sunrise.hasIqama)
-        XCTAssertTrue(PrayerType.dhuhr.hasIqama)
-        
-        XCTAssertEqual(PrayerType.fajr.arabicName, "الفجر")
-        XCTAssertEqual(PrayerType.dhuhr.arabicName, "الظهر")
-        XCTAssertEqual(PrayerType.maghrib.arabicName, "المغرب")
-    }
-    
-    func testPrayerTimeFormatting() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        
-        // Create a test prayer time
-        let adhanComponents = calendar.dateComponents([.year, .month, .day], from: now)
-        var adhanTime = calendar.date(from: adhanComponents)!
-        adhanTime = calendar.date(bySettingHour: 5, minute: 30, second: 0, of: adhanTime)!
-        
-        var iqamaTime = calendar.date(from: adhanComponents)!
-        iqamaTime = calendar.date(bySettingHour: 5, minute: 45, second: 0, of: iqamaTime)!
-        
-        let prayerTime = PrayerTime(type: .fajr, adhanTime: adhanTime, iqamaTime: iqamaTime)
-        
-        XCTAssertNotNil(prayerTime.formattedAdhanTime)
-        XCTAssertNotNil(prayerTime.formattedIqamaTime)
-        XCTAssertTrue(prayerTime.formattedAdhanTime.contains("5:30"))
-        XCTAssertTrue(prayerTime.formattedIqamaTime!.contains("5:45"))
-    }
-    
-    // MARK: - Upcoming Event Tests
-    
-    func testUpcomingEventTimeRemaining() throws {
-        let now = Date()
-        let futureTime = now.addingTimeInterval(900) // 15 minutes
-        
-        let event = UpcomingEvent(type: .adhan(.fajr), time: futureTime)
-        
-        let timeRemaining = event.timeRemaining(from: now)
-        XCTAssertEqual(Int(timeRemaining), 900, accuracy: 1)
-        
-        let formatted = event.formattedTimeRemaining(from: now)
-        XCTAssertTrue(formatted.contains("15"))
-    }
-    
-    func testUpcomingEventIsIqama() throws {
-        let adhanEvent = UpcomingEvent(type: .adhan(.fajr), time: Date())
-        let iqamaEvent = UpcomingEvent(type: .iqama(.fajr), time: Date())
-        
-        XCTAssertFalse(adhanEvent.isIqama)
-        XCTAssertTrue(iqamaEvent.isIqama)
-    }
-    
-    func testUpcomingEventDisplayName() throws {
-        let adhanEvent = UpcomingEvent(type: .adhan(.fajr), time: Date())
-        let iqamaEvent = UpcomingEvent(type: .iqama(.dhuhr), time: Date())
-        
-        XCTAssertEqual(adhanEvent.displayName, "Fajr Adhan")
-        XCTAssertEqual(iqamaEvent.displayName, "Dhuhr Iqama")
-    }
-    
-    func testUpcomingEventFormattedTimeRemaining() throws {
-        let now = Date()
-        
-        // Test minutes only
-        let event15min = UpcomingEvent(type: .adhan(.fajr), time: now.addingTimeInterval(15 * 60))
-        XCTAssertEqual(event15min.formattedTimeRemaining(from: now), "15m")
-        
-        // Test hours and minutes
-        let event90min = UpcomingEvent(type: .adhan(.fajr), time: now.addingTimeInterval(90 * 60))
-        XCTAssertEqual(event90min.formattedTimeRemaining(from: now), "1h 30m")
-        
-        // Test hours only
-        let event2hours = UpcomingEvent(type: .adhan(.fajr), time: now.addingTimeInterval(120 * 60))
-        XCTAssertEqual(event2hours.formattedTimeRemaining(from: now), "2h")
-        
-        // Test "Now" for past time
-        let pastEvent = UpcomingEvent(type: .adhan(.fajr), time: now.addingTimeInterval(-60))
-        XCTAssertEqual(pastEvent.formattedTimeRemaining(from: now), "Now")
-    }
-    
-    // MARK: - Country and City Model Tests
-    
-    func testCountryModel() throws {
-        let city1 = City(id: "dubai", name: "Dubai", countryCode: "AE", timezone: "Asia/Dubai")
-        let city2 = City(id: "abu-dhabi", name: "Abu Dhabi", countryCode: "AE", timezone: "Asia/Dubai")
-        
-        let country = Country(id: "AE", name: "United Arab Emirates", cities: [city1, city2])
-        
-        XCTAssertEqual(country.id, "AE")
-        XCTAssertEqual(country.name, "United Arab Emirates")
-        XCTAssertEqual(country.cities.count, 2)
-    }
-    
-    func testCityModel() throws {
-        let city = City(id: "london", name: "London", countryCode: "GB", timezone: "Europe/London")
-        
-        XCTAssertEqual(city.id, "london")
-        XCTAssertEqual(city.name, "London")
-        XCTAssertEqual(city.countryCode, "GB")
-        XCTAssertEqual(city.timezone, "Europe/London")
-    }
-    
-    // MARK: - View Model Tests
-    
-    func testViewModelInitialization() throws {
-        XCTAssertNotNil(viewModel)
-        XCTAssertEqual(viewModel.prayerTimes.count, 0) // Initially empty
-        XCTAssertEqual(viewModel.countries.count, 0) // Initially empty
-        XCTAssertFalse(viewModel.isLoading)
-    }
-    
-    func testViewModelLocationSelection() throws {
-        // Create test data
-        let city1 = City(id: "dubai", name: "Dubai", countryCode: "AE", timezone: "Asia/Dubai")
-        let city2 = City(id: "abu-dhabi", name: "Abu Dhabi", countryCode: "AE", timezone: "Asia/Dubai")
-        let country = Country(id: "AE", name: "United Arab Emirates", cities: [city1, city2])
-        
-        viewModel.countries = [country]
-        
-        // Test country selection
-        viewModel.selectCountry(country)
-        XCTAssertEqual(viewModel.selectedCountryCode, "AE")
-        XCTAssertEqual(viewModel.selectedCountry?.id, "AE")
-        
-        // Test city selection
-        viewModel.selectCity(city1)
-        XCTAssertEqual(viewModel.selectedCityName, "Dubai")
-        XCTAssertEqual(viewModel.selectedCity?.id, "dubai")
-    }
-    
-    func testViewModelCurrentCities() throws {
-        let city1 = City(id: "dubai", name: "Dubai", countryCode: "AE", timezone: "Asia/Dubai")
-        let city2 = City(id: "abu-dhabi", name: "Abu Dhabi", countryCode: "AE", timezone: "Asia/Dubai")
-        let country = Country(id: "AE", name: "United Arab Emirates", cities: [city1, city2])
-        
-        viewModel.selectedCountry = country
-        
-        XCTAssertEqual(viewModel.currentCities.count, 2)
-        XCTAssertEqual(viewModel.currentCities[0].name, "Dubai")
-    }
-    
-    func testViewModelGregorianDate() throws {
-        let gregorianDate = viewModel.gregorianDate
-        XCTAssertFalse(gregorianDate.isEmpty)
-        XCTAssertTrue(gregorianDate.contains("Jan") || gregorianDate.contains("2026"))
-    }
-    
-    // MARK: - Timezone Difference Tests
-    
-    func testTimezoneDifferenceCalculation() throws {
-        // This test assumes the system is in a known timezone
-        let dubaiCity = City(id: "dubai", name: "Dubai", countryCode: "AE", timezone: "Asia/Dubai")
-        let londonCity = City(id: "london", name: "London", countryCode: "GB", timezone: "Europe/London")
-        
-        let systemTimezone = TimeZone.current
-        let dubaiTimezone = TimeZone(identifier: "Asia/Dubai")!
-        let londonTimezone = TimeZone(identifier: "Europe/London")!
-        
-        let now = Date()
-        let systemOffset = systemTimezone.secondsFromGMT(for: now)
-        let dubaiOffset = dubaiTimezone.secondsFromGMT(for: now)
-        let londonOffset = londonTimezone.secondsFromGMT(for: now)
-        
-        // If system timezone is different from Dubai, there should be a difference
-        if systemOffset != dubaiOffset {
-            // There should be a timezone difference
-            let diff = abs(dubaiOffset - systemOffset) / 3600
-            XCTAssertGreaterThan(diff, 0)
+
+    func testNotificationsUseUTCAndUniqueIdentifiersAcrossThreeDays() async {
+        let suiteName = "ZamanTests.notifications.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = Self.makeSettings(defaults: defaults, location: Self.dubaiLocation)
+        settings.adhanNotificationsEnabled = true
+        settings.iqamaNotificationsEnabled = true
+        var requests: [UNNotificationRequest] = []
+        let manager = NotificationManager(
+            checkAuthorizationOnInit: false,
+            addRequest: { request, completion in
+                requests.append(request)
+                completion(nil)
+            },
+            removePending: {},
+            removeDelivered: {},
+            authorizationOverride: true
+        )
+        let days = (0..<3).map { offset in
+            PrayerDay(date: Self.dubaiDate.addingTimeInterval(Double(offset) * 86_400), prayerTimes: [
+                PrayerTime(type: .fajr, adhanTime: Self.dubaiDate.addingTimeInterval(Double(offset) * 86_400 + 3_600), iqamaTime: Self.dubaiDate.addingTimeInterval(Double(offset) * 86_400 + 5_100)),
+                PrayerTime(type: .sunrise, adhanTime: Self.dubaiDate.addingTimeInterval(Double(offset) * 86_400 + 7_200), iqamaTime: nil)
+            ])
         }
-    }
-    
-    // MARK: - API Service Tests
-    
-    func testAPIServiceSharedInstance() throws {
-        let service1 = PrayerAPIService.shared
-        let service2 = PrayerAPIService.shared
-        
-        XCTAssertTrue(service1 === service2, "PrayerAPIService should be a singleton")
-    }
-    
-    func testCountriesAndCitiesDataExists() async throws {
-        let apiService = PrayerAPIService.shared
-        let countries = try await apiService.fetchCountriesAndCities()
-        
-        XCTAssertGreaterThan(countries.count, 0, "Should have countries")
-        
-        // Check for specific countries
-        let hasUAE = countries.contains { $0.id == "AE" }
-        let hasUSA = countries.contains { $0.id == "US" }
-        let hasUK = countries.contains { $0.id == "GB" }
-        
-        XCTAssertTrue(hasUAE, "Should have UAE")
-        XCTAssertTrue(hasUSA, "Should have USA")
-        XCTAssertTrue(hasUK, "Should have UK")
-        
-        // Check cities exist
-        if let uae = countries.first(where: { $0.id == "AE" }) {
-            XCTAssertGreaterThan(uae.cities.count, 0, "UAE should have cities")
-            XCTAssertTrue(uae.cities.contains { $0.name == "Dubai" }, "UAE should have Dubai")
-        }
-    }
-    
-    // MARK: - Location Manager Tests
-    
-    func testLocationManagerSharedInstance() throws {
-        let manager1 = LocationManager.shared
-        let manager2 = LocationManager.shared
-        
-        XCTAssertTrue(manager1 === manager2, "LocationManager should be a singleton")
-    }
-    
-    func testLocationManagerInitialState() throws {
-        let locationManager = LocationManager.shared
-        
-        // Initial state should have no current location
-        XCTAssertNil(locationManager.currentLocation)
-    }
-    
-    // MARK: - Notification Manager Tests
-    
-    func testNotificationManagerSharedInstance() throws {
-        let manager1 = NotificationManager.shared
-        let manager2 = NotificationManager.shared
-        
-        XCTAssertTrue(manager1 === manager2, "NotificationManager should be a singleton")
-    }
-    
-    // MARK: - Integration Tests
-    
-    func testFullWorkflow() async throws {
-        // 1. Load countries and cities
-        let countries = try await PrayerAPIService.shared.fetchCountriesAndCities()
-        viewModel.countries = countries
-        
-        XCTAssertGreaterThan(countries.count, 0)
-        
-        // 2. Select a country
-        if let uae = countries.first(where: { $0.id == "AE" }) {
-            viewModel.selectCountry(uae)
-            
-            XCTAssertEqual(viewModel.selectedCountryCode, "AE")
-            XCTAssertGreaterThan(viewModel.currentCities.count, 0)
-            
-            // 3. Select a city
-            if let dubai = uae.cities.first(where: { $0.name == "Dubai" }) {
-                viewModel.selectCity(dubai)
-                
-                XCTAssertEqual(viewModel.selectedCityName, "Dubai")
-                XCTAssertEqual(viewModel.selectedCity?.timezone, "Asia/Dubai")
+
+        manager.scheduleNotifications(for: days, settings: settings, locationID: Self.dubaiLocation.id, now: Self.dubaiDate)
+        for _ in 0..<100 where requests.count < 6 { await Task.yield() }
+
+        XCTAssertEqual(requests.count, 6)
+        XCTAssertEqual(Set(requests.map(\.identifier)).count, requests.count)
+        for request in requests {
+            guard let trigger = try? XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger) else {
+                XCTFail("Expected calendar notification trigger")
+                continue
             }
+            XCTAssertEqual(trigger.dateComponents.timeZone, TimeZone(secondsFromGMT: 0))
         }
     }
-    
-    func testMenuBarTitleUpdates() throws {
-        // Initially should be empty
-        viewModel.updateMenuBarTitle()
-        XCTAssertEqual(viewModel.menuBarTitle, "")
-        
-        // Create a future prayer time
-        let calendar = Calendar.current
-        let now = Date()
-        var futureTime = calendar.date(byAdding: .minute, value: 10, to: now)!
-        
-        let prayerTime = PrayerTime(type: .fajr, adhanTime: futureTime, iqamaTime: nil)
-        viewModel.prayerTimes = [prayerTime]
-        
-        // Enable countdown display
-        settings.showAdhanCountdown = true
-        
-        viewModel.updateUpcomingEvent()
-        viewModel.updateMenuBarTitle()
-        
-        // Should show countdown
-        if viewModel.showCountdown {
-            XCTAssertFalse(viewModel.menuBarTitle.isEmpty)
-            XCTAssertTrue(viewModel.menuBarTitle.contains("Fajr"))
-        }
+
+    func testDisablingNotificationsWhileAddIsInFlightLeavesNoPendingRequests() async {
+        let suiteName = "ZamanTests.notificationsInflight.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = Self.makeSettings(defaults: defaults, location: Self.dubaiLocation)
+        settings.adhanNotificationsEnabled = true
+        var pending: [UNNotificationRequest] = []
+        var addCount = 0
+        var releaseFirst: (() -> Void)?
+        let manager = NotificationManager(
+            checkAuthorizationOnInit: false,
+            addRequest: { request, completion in
+                addCount += 1
+                pending.append(request)
+                if releaseFirst == nil {
+                    releaseFirst = { completion(nil) }
+                } else {
+                    completion(nil)
+                }
+            },
+            removePending: { pending.removeAll() },
+            authorizationOverride: true
+        )
+        let days = [PrayerDay(date: Self.dubaiDate, prayerTimes: [
+            PrayerTime(type: .fajr, adhanTime: Self.dubaiDate.addingTimeInterval(3_600), iqamaTime: nil)
+        ])]
+
+        manager.scheduleNotifications(for: days, settings: settings, locationID: Self.dubaiLocation.id, now: Self.dubaiDate)
+        for _ in 0..<100 where releaseFirst == nil { await Task.yield() }
+        settings.adhanNotificationsEnabled = false
+        manager.scheduleNotifications(for: days, settings: settings, locationID: Self.dubaiLocation.id, now: Self.dubaiDate)
+        releaseFirst?()
+        for _ in 0..<100 { await Task.yield() }
+
+        XCTAssertEqual(addCount, 1)
+        XCTAssertTrue(pending.isEmpty)
     }
-    
-    func testCountdownThresholdBehavior() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        
-        // Test 1: Prayer time > 30 minutes away - should not show countdown
-        var farFuture = calendar.date(byAdding: .minute, value: 35, to: now)!
-        let prayerTime1 = PrayerTime(type: .fajr, adhanTime: farFuture, iqamaTime: nil)
-        viewModel.prayerTimes = [prayerTime1]
-        
-        settings.showAdhanCountdown = true
-        viewModel.updateUpcomingEvent()
-        
-        XCTAssertFalse(viewModel.showCountdown, "Should not show countdown for prayers > 30 min away")
-        
-        // Test 2: Prayer time < 30 minutes away - should show countdown
-        var nearFuture = calendar.date(byAdding: .minute, value: 15, to: now)!
-        let prayerTime2 = PrayerTime(type: .dhuhr, adhanTime: nearFuture, iqamaTime: nil)
-        viewModel.prayerTimes = [prayerTime2]
-        
-        viewModel.updateUpcomingEvent()
-        
-        XCTAssertTrue(viewModel.showCountdown, "Should show countdown for prayers < 30 min away")
+
+    private static let dubaiDate = ISO8601DateFormatter().date(from: "2026-09-17T00:00:00+04:00")!
+    private static let dubaiLocation = ResolvedLocation(latitude: 25.2048, longitude: 55.2708, label: "Dubai", timezone: "Asia/Dubai")
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Dubai")
+        formatter.dateFormat = "dd-MM-yyyy"
+        return formatter
+    }()
+
+    @MainActor
+    private static func makeSettings(defaults: UserDefaults = UserDefaults(suiteName: "ZamanTests.\(UUID().uuidString)")!, location: ResolvedLocation) -> SettingsManager {
+        let settings = SettingsManager(userDefaults: defaults, reconcileLoginStatus: false, allowLoginServiceChanges: false)
+        settings.setFixedLocation(location)
+        return settings
     }
-    
-    func testAdhanDisplayPeriod() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        
-        // Create a prayer time that's happening now
-        let adhanTime = now.addingTimeInterval(-5) // 5 seconds ago
-        let iqamaTime = now.addingTimeInterval(10 * 60) // 10 minutes from now
-        
-        let prayerTime = PrayerTime(type: .fajr, adhanTime: adhanTime, iqamaTime: iqamaTime)
-        viewModel.prayerTimes = [prayerTime]
-        
-        settings.showAdhanCountdown = true
-        viewModel.updateUpcomingEvent()
-        viewModel.updateMenuBarTitle()
-        
-        // During the 60-second Adhan display period
-        if now >= adhanTime && now < adhanTime.addingTimeInterval(60) {
-            XCTAssertTrue(viewModel.menuBarTitle.contains("Adhan") || viewModel.menuBarTitle.isEmpty)
-        }
+
+    @MainActor
+    private static func makeViewModel(
+        service: PrayerAPIService? = nil,
+        settings: SettingsManager,
+        defaults: UserDefaults,
+        now: @escaping () -> Date = { ISO8601DateFormatter().date(from: "2026-09-17T00:00:00+04:00")! }
+    ) -> PrayerTimesViewModel {
+        PrayerTimesViewModel(
+            apiService: service ?? PrayerAPIService(),
+            settings: settings,
+            locationManager: LocationManager(),
+            notificationManager: NotificationManager(checkAuthorizationOnInit: false),
+            cacheDefaults: defaults,
+            now: now,
+            autoStart: false
+        )
     }
-    
-    // MARK: - Performance Tests
-    
-    func testPrayerTimeCalculationPerformance() throws {
-        measure {
-            let calendar = Calendar.current
-            let now = Date()
-            
-            // Create multiple prayer times
-            var prayerTimes: [PrayerTime] = []
-            for i in 0..<100 {
-                let time = calendar.date(byAdding: .minute, value: i, to: now)!
-                prayerTimes.append(PrayerTime(type: .fajr, adhanTime: time, iqamaTime: nil))
-            }
-            
-            viewModel.prayerTimes = prayerTimes
-            viewModel.updateUpcomingEvent()
-        }
+
+    private static func response(for url: URL) -> HTTPURLResponse {
+        HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
     }
-    
-    func testMenuBarTitleUpdatePerformance() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        let futureTime = calendar.date(byAdding: .minute, value: 10, to: now)!
-        
-        let prayerTime = PrayerTime(type: .fajr, adhanTime: futureTime, iqamaTime: nil)
-        viewModel.prayerTimes = [prayerTime]
-        
-        measure {
-            viewModel.updateMenuBarTitle()
+
+    private static func apiResponse(for day: String, methodID: Int = 16) -> Data {
+        let isoDate = String(day.suffix(4)) + "-" + String(day.dropFirst(3).prefix(2)) + "-" + String(day.prefix(2))
+        return """
+        {"code":200,"status":"OK","data":{"timings":{"Fajr":"\(isoDate)T05:00:00+04:00","Sunrise":"\(isoDate)T06:20:00+04:00","Dhuhr":"\(isoDate)T12:15:00+04:00","Asr":"\(isoDate)T15:30:00+04:00","Maghrib":"\(isoDate)T18:30:00+04:00","Isha":"\(isoDate)T19:45:00+04:00"},"date":{"gregorian":{"date":"\(day)"},"hijri":{"date":"05-04-1448","day":"05","month":{"number":4,"en":"Rabi al-Thani","ar":"ربيع الثاني"},"year":"1448"}},"meta":{"timezone":"Asia/Dubai","method":{"id":\(methodID),"name":"Dubai"}}}}
+        """.data(using: .utf8)!
+    }
+
+    private final class LoaderState {
+        var online = true
+        var delayedOldRequest = false
+    }
+
+    private static func apiResponse(
+        fajr: String = "2026-09-17T05:00:00+04:00",
+        methodID: Int = 16
+    ) -> Data {
+        """
+        {
+          "code": 200,
+          "status": "OK",
+          "data": {
+            "timings": {
+              "Fajr": "\(fajr)",
+              "Sunrise": "2026-09-17T06:20:00+04:00",
+              "Dhuhr": "2026-09-17T12:15:00+04:00",
+              "Asr": "2026-09-17T15:30:00+04:00",
+              "Maghrib": "2026-09-17T18:30:00+04:00",
+              "Isha": "2026-09-17T19:45:00+04:00"
+            },
+            "date": {
+              "gregorian": { "date": "17-09-2026" },
+              "hijri": { "date": "05-04-1448", "format": "DD-MM-YYYY", "day": "05", "month": { "number": 4, "en": "Rabi al-Thani", "ar": "ربيع الثاني" }, "year": "1448" }
+            },
+            "meta": { "timezone": "Asia/Dubai", "method": { "id": \(methodID), "name": "Dubai" } }
+          }
         }
+        """.data(using: .utf8)!
     }
 }

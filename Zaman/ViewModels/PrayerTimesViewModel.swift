@@ -1,507 +1,603 @@
-//
-//  PrayerTimesViewModel.swift
-//  Zaman
-//
-//  Created by Danyal Faheem on 25/01/2026.
-//
-
-import Foundation
+import AppKit
 import Combine
-import SwiftUI
 import CoreLocation
+import Foundation
 
 @MainActor
-class PrayerTimesViewModel: ObservableObject {
-    // MARK: - Published Properties
+final class PrayerTimesViewModel: ObservableObject {
     @Published var prayerTimes: [PrayerTime] = []
+    @Published var prayerDays: [PrayerDay] = []
     @Published var countries: [Country] = []
     @Published var selectedCountry: Country?
     @Published var selectedCity: City?
-    @Published var selectedCountryCode: String = "AE"
-    @Published var selectedCityName: String = "Dubai"
+    @Published var selectedCountryCode = "AE"
+    @Published var selectedCityName = "Dubai"
+    @Published var selectedLocation: ResolvedLocation?
+    @Published var locationMode: LocationMode = .fixed
     @Published var isLoading = false
     @Published var error: String?
+    @Published var errorLastUpdated: Date?
     @Published var upcomingEvent: UpcomingEvent?
-    @Published var menuBarTitle: String = ""
+    @Published var nextPrayer: PrayerTime?
+    @Published var menuBarTitle = ""
     @Published var showCountdown = false
-    @Published var currentHijriDate: String = ""
-    
-    // MARK: - Computed Properties
-    var currentCities: [City] {
-        selectedCountry?.cities ?? []
-    }
-    
-    var currentLocationText: String {
-        if let city = selectedCity, let country = selectedCountry {
-            let timezoneDiff = getTimezoneDifference(for: city)
-            if timezoneDiff.isEmpty {
-                return "\(city.name), \(country.name)"
-            } else {
-                return "\(city.name), \(country.name) (\(timezoneDiff))"
-            }
-        }
-        return "Select location"
-    }
-    
-    private func getTimezoneDifference(for city: City) -> String {
-        guard let cityTimezone = TimeZone(identifier: city.timezone) else {
-            return ""
-        }
-        
-        let systemTimezone = TimeZone.current
-        let now = Date()
-        
-        let cityOffset = cityTimezone.secondsFromGMT(for: now)
-        let systemOffset = systemTimezone.secondsFromGMT(for: now)
-        
-        let differenceInSeconds = cityOffset - systemOffset
-        
-        // If same timezone, don't show anything
-        if differenceInSeconds == 0 {
-            return ""
-        }
-        
-        let hours = abs(differenceInSeconds) / 3600
-        let minutes = (abs(differenceInSeconds) % 3600) / 60
-        
-        let sign = differenceInSeconds > 0 ? "+" : "-"
-        
-        if minutes == 0 {
-            return "\(sign)\(hours)h"
-        } else {
-            return "\(sign)\(hours)h \(minutes)m"
-        }
-    }
-    
-    var hijriDate: String {
-        return currentHijriDate.isEmpty ? "" : currentHijriDate
-    }
-    
+    @Published var currentHijriDate = ""
+    @Published var currentMethodName: String?
+    @Published var isStale = false
+    @Published var lastUpdated: Date?
+
+    var currentCities: [City] { selectedCountry?.cities ?? [] }
+    var hijriDate: String { currentHijriDate }
+
     var gregorianDate: String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
-        return formatter.string(from: Date())
+        formatter.timeZone = selectedLocation.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
+        return formatter.string(from: now())
     }
-    
-    // MARK: - Services
-    private let apiService = PrayerAPIService.shared
-    private let settings = SettingsManager.shared
-    private let notificationManager = NotificationManager.shared
-    private let locationManager = LocationManager.shared
-    
+
+    var currentLocationText: String {
+        guard let selectedLocation else {
+            if let city = selectedCity, let country = selectedCountry { return "\(city.name), \(country.name)" }
+            return "Select location"
+        }
+        let timezone = TimeZone(identifier: selectedLocation.timezone)
+        let difference = timezone.map(timezoneDifference) ?? ""
+        return difference.isEmpty ? selectedLocation.label : "\(selectedLocation.label) (\(difference))"
+    }
+
+    let apiService: PrayerAPIService
+    let settings: SettingsManager
+    let locationManager: LocationManager
+    let notificationManager: NotificationManager
+    private let cacheDefaults: UserDefaults
+    private let now: () -> Date
     private var cancellables = Set<AnyCancellable>()
+    private var observerTokens = [NSObjectProtocol]()
     private var timer: Timer?
     private var midnightTimer: Timer?
+    private var refreshTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var refreshGeneration = 0
+    private var retryIndex = 0
     private var isChangingLocation = false
-    private var lastRefreshDate: Date?
-    
-    // MARK: - Constants
-    private let countdownThreshold: TimeInterval = 15 * 60 // 15 minutes
-    
-    // MARK: - Initialization
-    init() {
-        startTimer()
-        setupSettingsObservers()
-        setupLocationObserver()
-        setupMidnightTimer()
-        setupSystemWakeObserver()
+
+    private let countdownThreshold: TimeInterval = 15 * 60
+
+    init(
+        apiService: PrayerAPIService = .shared,
+        settings: SettingsManager = .shared,
+        locationManager: LocationManager = .shared,
+        notificationManager: NotificationManager = .shared,
+        cacheDefaults: UserDefaults = .standard,
+        now: @escaping () -> Date = Date.init,
+        autoStart: Bool = true
+    ) {
+        self.apiService = apiService
+        self.settings = settings
+        self.locationManager = locationManager
+        self.notificationManager = notificationManager
+        self.cacheDefaults = cacheDefaults
+        self.now = now
+        selectedCountryCode = settings.selectedCountryCode
+        selectedCityName = settings.selectedCityName
+        selectedLocation = settings.selectedLocation
+        locationMode = settings.locationMode
+        if autoStart {
+            observeChanges()
+            startTimer()
+            scheduleMidnightTimer()
+            observeSystemEvents()
+        }
     }
-    
+
     deinit {
         timer?.invalidate()
         midnightTimer?.invalidate()
+        refreshTask?.cancel()
+        retryTask?.cancel()
         cancellables.removeAll()
-        NotificationCenter.default.removeObserver(self)
+        observerTokens.forEach {
+            NotificationCenter.default.removeObserver($0)
+            NSWorkspace.shared.notificationCenter.removeObserver($0)
+        }
+        observerTokens.removeAll()
     }
-    
-    // MARK: - Settings Observers
-    private func setupSettingsObservers() {
-        // Observe changes to display settings and update accordingly
-        settings.$showAdhanCountdown
-            .dropFirst() // Skip initial value
-            .sink { [weak self] _ in
-                Task { @MainActor in
-                    self?.updateUpcomingEvent()
-                    self?.updateMenuBarTitle()
+
+    func loadData() async {
+        isLoading = true
+        error = nil
+        do {
+            countries = try await apiService.fetchCountriesAndCities()
+            restoreSelection()
+            if locationMode == .automatic {
+                if let cachedLocation = settings.selectedLocation {
+                    _ = loadCache(for: cachedLocation)
                 }
+                locationManager.setAutomaticUpdates(true)
+            } else if selectedLocation == nil, let city = selectedCity {
+                await resolveCity(city, generation: refreshGeneration)
+            } else {
+                await fetchPrayerTimes()
             }
-            .store(in: &cancellables)
-        
-        settings.$showIqamaCountdown
-            .dropFirst() // Skip initial value
-            .sink { [weak self] _ in
-                Task { @MainActor in
-                    self?.updateUpcomingEvent()
-                    self?.updateMenuBarTitle()
-                }
-            }
-            .store(in: &cancellables)
+        } catch {
+            show(error)
+        }
+        isLoading = false
     }
-    
-    // MARK: - Location Observer
-    private func setupLocationObserver() {
-        locationManager.$currentLocation
-            .compactMap { $0 }
-            .sink { [weak self] location in
-                Task { @MainActor in
-                    await self?.handleLocationUpdate(location)
-                }
-            }
-            .store(in: &cancellables)
+
+    func fetchPrayerTimes() async {
+        retryTask?.cancel()
+        retryIndex = 0
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        refreshTask?.cancel()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performRefresh(manual: true, generation: generation)
+        }
+        refreshTask = task
+        await task.value
     }
-    
-    private func handleLocationUpdate(_ location: CLLocation) async {
-        // Only use location if user hasn't manually selected a city
-        guard !settings.hasManuallySelectedLocation else {
+
+    func refresh() async {
+        await fetchPrayerTimes()
+    }
+
+    func selectCountry(_ country: Country) {
+        guard !isChangingLocation else { return }
+        invalidateCurrentSchedule()
+        isChangingLocation = true
+        selectedCountry = country
+        selectedCountryCode = country.id
+        if let city = country.cities.first {
+            selectCityImmediately(city)
+            if location(for: city) == nil {
+                Task { await resolveCity(city, generation: refreshGeneration) }
+                isChangingLocation = false
+                return
+            }
+        } else {
+            selectedCity = nil
+            selectedCityName = ""
+            selectedLocation = nil
+            settings.selectedLocation = nil
+        }
+        isChangingLocation = false
+        Task { await fetchPrayerTimes() }
+    }
+
+    func selectCity(_ city: City) {
+        guard !isChangingLocation else { return }
+        invalidateCurrentSchedule()
+        selectedCountryCode = city.countryCode
+        selectedCityName = city.name
+        selectedCity = city
+        locationMode = .fixed
+        settings.locationMode = .fixed
+        if let location = location(for: city) {
+            applyFixedCity(city, location: location)
+            Task { await fetchPrayerTimes() }
+        } else {
+            Task { await resolveCity(city, generation: refreshGeneration) }
+        }
+    }
+
+    func onCountryChanged(_ countryCode: String) {
+        guard let country = countries.first(where: { $0.id == countryCode }) else { return }
+        selectCountry(country)
+    }
+
+    func onCityChanged(_ cityName: String) {
+        guard let city = currentCities.first(where: { $0.name == cityName }) else { return }
+        selectCity(city)
+    }
+
+    func selectResolvedLocation(_ location: ResolvedLocation) {
+        invalidateCurrentSchedule()
+        selectedLocation = location
+        locationMode = .fixed
+        settings.setFixedLocation(location)
+        Task { await fetchPrayerTimes() }
+    }
+
+    func setAutomaticLocation() {
+        invalidateCurrentSchedule()
+        locationMode = .automatic
+        settings.setAutomaticLocation()
+        locationManager.setAutomaticUpdates(true)
+    }
+
+    func setFixedLocation(_ location: ResolvedLocation? = nil) {
+        invalidateCurrentSchedule()
+        locationManager.setAutomaticUpdates(false)
+        if let location { selectedLocation = location; settings.setFixedLocation(location) }
+        locationMode = .fixed
+        if location == nil { settings.locationMode = .fixed }
+        Task { await fetchPrayerTimes() }
+    }
+
+    var locationAuthorizationStatus: CLAuthorizationStatus { locationManager.authorizationStatus }
+    var locationError: String? { locationManager.error }
+
+    func retryLocation() {
+        locationManager.requestLocation()
+    }
+
+    func updateUpcomingEvent() {
+        let current = now()
+        let allTimes = prayerDays.flatMap(\.prayerTimes)
+        nextPrayer = allTimes
+            .filter { $0.type != .sunrise && $0.adhanTime >= current }
+            .min { $0.adhanTime < $1.adhanTime }
+
+        var events: [UpcomingEvent] = []
+        for prayer in allTimes where prayer.type != .sunrise {
+            let displayEnd = prayer.adhanTime.addingTimeInterval(60)
+            if settings.showAdhanCountdown && (prayer.adhanTime > current || current < displayEnd) {
+                events.append(UpcomingEvent(type: .adhan(prayer.type), time: prayer.adhanTime))
+            }
+            if settings.showIqamaCountdown, let iqama = prayer.iqamaTime, iqama > current, current >= displayEnd {
+                events.append(UpcomingEvent(type: .iqama(prayer.type), time: iqama))
+            }
+        }
+        upcomingEvent = events.filter { $0.time > current || current.timeIntervalSince($0.time) < 60 }.min { $0.time < $1.time }
+        guard let upcomingEvent else {
+            showCountdown = false
             return
         }
-        
-        // Get all cities from all countries
-        let allCities = countries.flatMap { $0.cities }
-        
-        // Find nearest city
-        if let nearestCity = locationManager.findNearestCity(from: allCities, location: location),
-           let country = countries.first(where: { $0.id == nearestCity.countryCode }) {
-            
-            selectedCountry = country
-            selectedCountryCode = country.id
-            selectedCity = nearestCity
-            selectedCityName = nearestCity.name
-            
-            // Save location but don't mark as manual
-            settings.selectLocation(countryCode: country.id, cityName: nearestCity.name, isManual: false)
-            
-            // Fetch prayer times for the detected location
-            await fetchPrayerTimes()
+        let remaining = upcomingEvent.timeRemaining(from: current)
+        if case .adhan = upcomingEvent.type,
+           current >= upcomingEvent.time,
+           current < upcomingEvent.time.addingTimeInterval(60) {
+            showCountdown = settings.showAdhanCountdown
+        } else {
+            showCountdown = remaining > 0 && remaining <= countdownThreshold
         }
     }
-    
-    // MARK: - Timer
+
+    func updateMenuBarTitle() {
+        guard let upcomingEvent else {
+            menuBarTitle = ""
+            return
+        }
+        let current = now()
+        if case .adhan(let prayer) = upcomingEvent.type,
+           current >= upcomingEvent.time,
+           current < upcomingEvent.time.addingTimeInterval(60) {
+            menuBarTitle = settings.showAdhanCountdown ? "\(prayer.rawValue) Adhan" : ""
+            return
+        }
+        let remaining = upcomingEvent.timeRemaining(from: current)
+        guard remaining > 0 && remaining <= countdownThreshold else {
+            menuBarTitle = ""
+            return
+        }
+        let enabled = upcomingEvent.isIqama ? settings.showIqamaCountdown : settings.showAdhanCountdown
+        menuBarTitle = enabled ? "\(upcomingEvent.formattedTimeRemaining(from: current)): \(upcomingEvent.displayName)" : ""
+    }
+
+    private func performRefresh(manual: Bool, generation suppliedGeneration: Int? = nil) async {
+        guard !isLoading || manual else { return }
+        clearExpiredSchedule()
+        guard let location = effectiveLocation() else {
+            if locationMode == .automatic { locationManager.setAutomaticUpdates(true) }
+            error = "Choose a fixed location or allow location access."
+            isLoading = false
+            return
+        }
+        let generation: Int
+        if let suppliedGeneration {
+            generation = suppliedGeneration
+        } else {
+            refreshGeneration += 1
+            generation = refreshGeneration
+        }
+        isLoading = true
+        do {
+            let requestSettings = settings.calculationSettings
+            let results = try await apiService.fetchPrayerDays(location: location, settings: requestSettings, from: now(), count: 3)
+            guard generation == refreshGeneration,
+                  location == effectiveLocation(),
+                  requestSettings == settings.calculationSettings else {
+                if generation == refreshGeneration { isLoading = false }
+                return
+            }
+            let days = results.map(\.day)
+            apply(results: results, days: days, location: location, stale: false)
+            retryIndex = 0
+            retryTask?.cancel()
+        } catch is CancellationError {
+            if generation == refreshGeneration { isLoading = false }
+            return
+        } catch {
+            guard generation == refreshGeneration else { return }
+            _ = loadCache(for: location)
+            show(error)
+            scheduleRetry()
+        }
+        isLoading = false
+    }
+
+    private func apply(results: [PrayerFetchResult], days: [PrayerDay], location: ResolvedLocation, stale: Bool) {
+        prayerDays = days
+        let calendar = calendar(for: location.timezone)
+        let today = calendar.startOfDay(for: now())
+        let todayResult = results.first(where: { calendar.isDate($0.day.date, inSameDayAs: today) })
+        prayerTimes = todayResult?.day.prayerTimes ?? []
+        currentHijriDate = todayResult?.hijriDate ?? ""
+        currentMethodName = todayResult?.methodName
+        selectedLocation = location
+        settings.selectedLocation = location
+        isStale = stale
+        lastUpdated = results.map(\.fetchedAt).max()
+        if !stale {
+            error = nil
+            errorLastUpdated = nil
+            settings.lastFetchDate = lastUpdated
+            cache(results: results, location: location)
+        }
+        updateUpcomingEvent()
+        updateMenuBarTitle()
+        notificationManager.scheduleNotifications(for: days, settings: settings, locationID: location.id, now: now())
+        scheduleMidnightTimer()
+    }
+
+    private func effectiveLocation() -> ResolvedLocation? {
+        if locationMode == .automatic { return locationManager.resolvedLocation ?? settings.selectedLocation }
+        return settings.selectedLocation
+    }
+
+    private func restoreSelection() {
+        guard let country = countries.first(where: { $0.id == settings.selectedCountryCode }) else { return }
+        selectedCountry = country
+        selectedCountryCode = country.id
+        selectedCity = country.cities.first(where: { $0.name == settings.selectedCityName }) ?? country.cities.first
+        selectedCityName = selectedCity?.name ?? settings.selectedCityName
+        selectedLocation = settings.selectedLocation
+    }
+
+    private func selectCityImmediately(_ city: City) {
+        selectedCountryCode = city.countryCode
+        selectedCityName = city.name
+        selectedCity = city
+        locationMode = .fixed
+        settings.selectLocation(countryCode: city.countryCode, cityName: city.name)
+        if let location = location(for: city) {
+            applyFixedCity(city, location: location)
+        } else {
+            selectedLocation = nil
+            settings.selectedLocation = nil
+        }
+    }
+
+    private func location(for city: City) -> ResolvedLocation? {
+        guard let latitude = city.latitude, let longitude = city.longitude else { return nil }
+        return ResolvedLocation(latitude: latitude, longitude: longitude, label: city.name, timezone: city.timezone)
+    }
+
+    private func applyFixedCity(_ city: City, location: ResolvedLocation) {
+        selectedCity = city
+        selectedLocation = location
+        locationMode = .fixed
+        settings.setFixedLocation(location)
+        locationManager.setAutomaticUpdates(false)
+    }
+
+    private func resolveCity(_ city: City, generation: Int) async {
+        do {
+            let location = try await locationManager.resolve(city: city)
+            guard generation == refreshGeneration, locationMode == .fixed, selectedCity?.id == city.id else { return }
+            applyFixedCity(city, location: location)
+            await fetchPrayerTimes()
+        } catch {
+            guard generation == refreshGeneration, locationMode == .fixed, selectedCity?.id == city.id else { return }
+            show(error)
+        }
+    }
+
+    private func invalidateCurrentSchedule() {
+        refreshGeneration += 1
+        refreshTask?.cancel()
+        retryTask?.cancel()
+        retryIndex = 0
+        isLoading = false
+        prayerDays = []
+        prayerTimes = []
+        currentHijriDate = ""
+        currentMethodName = nil
+        lastUpdated = nil
+        isStale = false
+        upcomingEvent = nil
+        nextPrayer = nil
+        menuBarTitle = ""
+        notificationManager.removeAllNotifications()
+    }
+
+    private func clearExpiredSchedule() {
+        guard let location = selectedLocation, !prayerDays.isEmpty else { return }
+        let calendar = calendar(for: location.timezone)
+        guard let today = prayerDays.first(where: { calendar.isDate($0.date, inSameDayAs: now()) }) else {
+            prayerDays = []
+            prayerTimes = []
+            currentHijriDate = ""
+            currentMethodName = nil
+            lastUpdated = nil
+            isStale = false
+            upcomingEvent = nil
+            nextPrayer = nil
+            menuBarTitle = ""
+            showCountdown = false
+            notificationManager.removeAllNotifications()
+            return
+        }
+        guard today.prayerTimes != prayerTimes else { return }
+        prayerTimes = today.prayerTimes
+        currentHijriDate = ""
+        currentMethodName = nil
+        lastUpdated = nil
+        isStale = true
+        updateUpcomingEvent()
+        updateMenuBarTitle()
+        return
+    }
+
+    private func observeChanges() {
+        settings.$locationMode.dropFirst().sink { [weak self] mode in
+            guard let self else { return }
+            locationMode = mode
+            locationManager.setAutomaticUpdates(mode == .automatic)
+            invalidateCurrentSchedule()
+            Task { await self.fetchPrayerTimes() }
+        }.store(in: &cancellables)
+        settings.$selectedLocation.dropFirst().sink { [weak self] location in
+            self?.selectedLocation = location
+        }.store(in: &cancellables)
+        settings.$calculationSettings.dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            invalidateCurrentSchedule()
+            Task { await self.fetchPrayerTimes() }
+        }.store(in: &cancellables)
+        settings.$adhanNotificationsEnabled.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.rescheduleNotifications() }
+        }.store(in: &cancellables)
+        settings.$iqamaNotificationsEnabled.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.rescheduleNotifications() }
+        }.store(in: &cancellables)
+        settings.$showAdhanCountdown.dropFirst().sink { [weak self] _ in self?.updateDisplay() }.store(in: &cancellables)
+        settings.$showIqamaCountdown.dropFirst().sink { [weak self] _ in self?.updateDisplay() }.store(in: &cancellables)
+        locationManager.$resolvedLocation.compactMap { $0 }.sink { [weak self] location in
+            guard let self, self.locationMode == .automatic else { return }
+            self.invalidateCurrentSchedule()
+            self.selectedLocation = location
+            self.settings.selectedLocation = location
+            Task { await self.fetchPrayerTimes() }
+        }.store(in: &cancellables)
+        notificationManager.$isAuthorized.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.rescheduleNotifications() }
+        }.store(in: &cancellables)
+    }
+
+    private func updateDisplay() {
+        updateUpcomingEvent()
+        updateMenuBarTitle()
+    }
+
+    private func rescheduleNotifications() {
+        guard let location = selectedLocation else { return }
+        notificationManager.scheduleNotifications(for: prayerDays, settings: settings, locationID: location.id, now: now())
+    }
+
     private func startTimer() {
-        // Update every second
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                await self?.checkAndRefreshIfNeeded()
                 self?.updateUpcomingEvent()
                 self?.updateMenuBarTitle()
             }
         }
-        timer?.tolerance = 0.1
     }
-    
-    // MARK: - Midnight Timer
-    private func setupMidnightTimer() {
-        scheduleMidnightTimer()
-    }
-    
+
     private func scheduleMidnightTimer() {
-        // Calculate time until next midnight
-        let calendar = Calendar.current
-        let now = Date()
-        
-        guard let midnight = calendar.nextDate(after: now,
-                                               matching: DateComponents(hour: 0, minute: 0),
-                                               matchingPolicy: .nextTime) else {
-            return
-        }
-        
-        let timeInterval = midnight.timeIntervalSince(now)
-        
-        // Schedule timer to fire at midnight
         midnightTimer?.invalidate()
-        midnightTimer = Timer.scheduledTimer(withTimeInterval: timeInterval, repeats: false) { [weak self] _ in
+        guard let location = effectiveLocation() else { return }
+        let calendar = calendar(for: location.timezone)
+        guard let midnight = calendar.nextDate(after: now(), matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) else { return }
+        midnightTimer = Timer.scheduledTimer(withTimeInterval: midnight.timeIntervalSince(now()), repeats: false) { [weak self] _ in
             Task { @MainActor in
-                await self?.refreshAtMidnight()
+                self?.invalidateCurrentSchedule()
+                await self?.fetchPrayerTimes()
+                self?.scheduleMidnightTimer()
             }
         }
     }
-    
-    private func refreshAtMidnight() async {
-        print("Midnight refresh triggered")
-        await fetchPrayerTimes()
-        // Schedule next midnight timer
-        scheduleMidnightTimer()
-    }
-    
-    // MARK: - System Wake Observer
-    private func setupSystemWakeObserver() {
-        // Observe when system wakes from sleep
-        NotificationCenter.default.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
+
+    private func observeSystemEvents() {
+        observerTokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                await self?.handleSystemWake()
+                guard let self else { return }
+                if self.locationMode == .automatic { self.locationManager.requestLocation() }
+                await self.performRefresh(manual: false)
             }
-        }
-        
-        // Observe when app becomes active
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
+        })
+        observerTokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.performRefresh(manual: false) }
+        })
+        observerTokens.append(NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                await self?.handleAppBecomeActive()
+                guard let self else { return }
+                self.invalidateCurrentSchedule()
+                await self.fetchPrayerTimes()
             }
+        })
+    }
+
+    private func scheduleRetry() {
+        guard retryIndex < 3 else { return }
+        let delays: [UInt64] = [30, 120, 600]
+        let delay = delays[retryIndex]
+        retryIndex += 1
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.performRefresh(manual: false)
         }
     }
-    
-    private func handleSystemWake() async {
-        print("System wake detected")
-        await checkAndRefreshIfNeeded(force: true)
+
+    private func show(_ error: Error) {
+        self.error = error.localizedDescription
+        errorLastUpdated = now()
     }
-    
-    private func handleAppBecomeActive() async {
-        await checkAndRefreshIfNeeded()
+
+    private func updateDisplayCache(_ entry: CacheEntry) {
+        apply(results: entry.results, days: entry.results.map(\.day), location: entry.location, stale: true)
     }
-    
-    private func checkAndRefreshIfNeeded(force: Bool = false) async {
-        let calendar = Calendar.current
-        let now = Date()
-        
-        // Check if we need to refresh (new day or forced)
-        if force || lastRefreshDate == nil || !calendar.isDate(now, inSameDayAs: lastRefreshDate ?? .distantPast) {
-            print("Refreshing prayer times for new day")
-            await fetchPrayerTimes()
-        }
+
+    private func cache(results: [PrayerFetchResult], location: ResolvedLocation) {
+        guard let data = try? JSONEncoder().encode(CacheEntry(location: location, results: results)) else { return }
+        cacheDefaults.set(data, forKey: cacheKey(location))
     }
-    
-    // MARK: - Data Loading
-    func loadData() async {
-        isLoading = true
-        error = nil
-        
-        do {
-            // Fetch countries and cities
-            let fetchedCountries = try await apiService.fetchCountriesAndCities()
-            self.countries = fetchedCountries
-            
-            // Request location to auto-detect nearest city
-            locationManager.requestLocation()
-            
-            // Set initial selection based on settings
-            if let country = fetchedCountries.first(where: { $0.id == settings.selectedCountryCode }) {
-                selectedCountry = country
-                selectedCountryCode = country.id
-                if let city = country.cities.first(where: { $0.name == settings.selectedCityName }) {
-                    selectedCity = city
-                    selectedCityName = city.name
-                } else if let firstCity = country.cities.first {
-                    selectedCity = firstCity
-                    selectedCityName = firstCity.name
-                }
-            } else if let firstCountry = fetchedCountries.first {
-                selectedCountry = firstCountry
-                selectedCountryCode = firstCountry.id
-                if let firstCity = firstCountry.cities.first {
-                    selectedCity = firstCity
-                    selectedCityName = firstCity.name
-                }
-            }
-            
-            // Fetch prayer times
-            await fetchPrayerTimes()
-            
-        } catch {
-            self.error = error.localizedDescription
-        }
-        
-        isLoading = false
+
+    private func loadCache(for location: ResolvedLocation) -> Bool {
+        guard let data = cacheDefaults.data(forKey: cacheKey(location)), let entry = try? JSONDecoder().decode(CacheEntry.self, from: data) else { return false }
+        let calendar = calendar(for: location.timezone)
+        let today = calendar.startOfDay(for: now())
+        guard entry.location.id == location.id,
+              entry.results.contains(where: { calendar.isDate($0.day.date, inSameDayAs: today) }) else { return false }
+        updateDisplayCache(entry)
+        return true
     }
-    
-    func fetchPrayerTimes() async {
-        guard let city = selectedCity else { return }
-        
-        isLoading = true
-        
-        do {
-            let result = try await apiService.fetchPrayerTimes(
-                cityName: city.name,
-                countryCode: city.countryCode
-            )
-            
-            prayerTimes = result.prayerTimes
-            currentHijriDate = result.hijriDate
-            
-            // Track last refresh date
-            lastRefreshDate = Date()
-            
-            // Update settings
-            settings.selectLocation(countryCode: city.countryCode, cityName: city.name)
-            settings.lastFetchDate = Date()
-            
-            // Schedule notifications
-            notificationManager.scheduleNotifications(for: prayerTimes, settings: settings)
-            
-            // Update upcoming event
-            updateUpcomingEvent()
-            updateMenuBarTitle()
-            
-        } catch {
-            self.error = error.localizedDescription
-        }
-        
-        isLoading = false
+
+    private func cacheKey(_ location: ResolvedLocation) -> String {
+        "prayerCache.v2.\(location.id).\(settings.calculationSettings.cacheID)"
     }
-    
-    // MARK: - Location Selection
-    func onCountryChanged(_ countryCode: String) {
-        guard !isChangingLocation else { return }
-        guard let country = countries.first(where: { $0.id == countryCode }) else { return }
-        
-        isChangingLocation = true
-        
-        selectedCountry = country
-        selectedCountryCode = countryCode
-        selectedCity = country.cities.first
-        selectedCityName = country.cities.first?.name ?? ""
-        
-        isChangingLocation = false
-        
-        Task {
-            await fetchPrayerTimes()
-        }
+
+    private func calendar(for timezone: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: timezone) ?? .gmt
+        return calendar
     }
-    
-    func onCityChanged(_ cityName: String) {
-        guard !isChangingLocation else { return }
-        guard let city = currentCities.first(where: { $0.name == cityName }) else { return }
-        
-        selectedCity = city
-        selectedCityName = cityName
-        
-        Task {
-            await fetchPrayerTimes()
-        }
+
+    private func timezoneDifference(_ timezone: TimeZone) -> String {
+        let seconds = timezone.secondsFromGMT(for: now()) - TimeZone.current.secondsFromGMT(for: now())
+        guard seconds != 0 else { return "" }
+        let sign = seconds > 0 ? "+" : "-"
+        let absolute = abs(seconds)
+        let hours = absolute / 3_600
+        let minutes = absolute % 3_600 / 60
+        return minutes == 0 ? "\(sign)\(hours)h" : "\(sign)\(hours)h \(minutes)m"
     }
-    
-    func selectCountry(_ country: Country) {
-        selectedCountry = country
-        selectedCountryCode = country.id
-        selectedCity = country.cities.first
-        selectedCityName = country.cities.first?.name ?? ""
-        
-        Task {
-            await fetchPrayerTimes()
-        }
-    }
-    
-    func selectCity(_ city: City) {
-        selectedCity = city
-        selectedCityName = city.name
-        
-        Task { @MainActor in
-            await fetchPrayerTimes()
-        }
-    }
-    
-    // MARK: - Upcoming Event Calculation
-    func updateUpcomingEvent() {
-        let now = Date()
-        var allEvents: [UpcomingEvent] = []
-        
-        for prayerTime in prayerTimes {
-            // Skip sunrise
-            if prayerTime.type == .sunrise { continue }
-            
-            // Check if we're in the Adhan display period (60 seconds after Adhan time)
-            let adhanDisplayEnd = prayerTime.adhanTime.addingTimeInterval(60)
-            
-            if now >= prayerTime.adhanTime && now < adhanDisplayEnd {
-                // We're in the 60-second Adhan display period
-                if settings.showAdhanCountdown {
-                    allEvents.append(UpcomingEvent(type: .adhan(prayerTime.type), time: prayerTime.adhanTime))
-                }
-            } else if prayerTime.adhanTime > now {
-                // Adhan hasn't happened yet
-                if settings.showAdhanCountdown {
-                    allEvents.append(UpcomingEvent(type: .adhan(prayerTime.type), time: prayerTime.adhanTime))
-                }
-            }
-            
-            // Add Iqama event only if it's after the Adhan display period
-            if let iqamaTime = prayerTime.iqamaTime {
-                if iqamaTime > now && now >= adhanDisplayEnd && settings.showIqamaCountdown {
-                    allEvents.append(UpcomingEvent(type: .iqama(prayerTime.type), time: iqamaTime))
-                }
-            }
-        }
-        
-        // Sort by time and get the next upcoming event
-        allEvents.sort { $0.time < $1.time }
-        upcomingEvent = allEvents.first
-        
-        // Determine if countdown should be shown
-        if let upcoming = upcomingEvent {
-            let timeRemaining = upcoming.timeRemaining(from: now)
-            
-            // For Adhan: only show if it's upcoming (not during the 60-second display)
-            if case .adhan(let prayer) = upcoming.type {
-                if now >= upcoming.time && now < upcoming.time.addingTimeInterval(60) {
-                    // During Adhan display period - no countdown
-                    showCountdown = false
-                } else {
-                    // Before Adhan - show countdown if within threshold and enabled
-                    showCountdown = settings.showAdhanCountdown && timeRemaining <= countdownThreshold && timeRemaining > 0
-                }
-            } else {
-                // For Iqama - always show countdown if within threshold and enabled
-                showCountdown = settings.showIqamaCountdown && timeRemaining <= countdownThreshold && timeRemaining > 0
-            }
-        } else {
-            showCountdown = false
-        }
-    }
-    
-    // MARK: - Menu Bar Title
-    func updateMenuBarTitle() {
-        guard let upcoming = upcomingEvent else {
-            menuBarTitle = ""
-            return
-        }
-        
-        let now = Date()
-        let timeRemaining = upcoming.timeRemaining(from: now)
-        
-        // Check if we're in the Adhan display period (60 seconds)
-        if case .adhan(let prayer) = upcoming.type {
-            if now >= upcoming.time && now < upcoming.time.addingTimeInterval(60) {
-                // During Adhan - just display "{Prayer} Adhan" for 60 seconds if enabled
-                if settings.showAdhanCountdown {
-                    menuBarTitle = "\(prayer.rawValue) Adhan"
-                } else {
-                    menuBarTitle = ""
-                }
-                return
-            }
-        }
-        
-        if timeRemaining <= 0 {
-            menuBarTitle = ""
-            return
-        }
-        
-        // Only show countdown within threshold and if enabled
-        if timeRemaining <= countdownThreshold {
-            let prayer = upcoming.prayerType
-            let eventType = upcoming.isIqama ? "Iqama" : "Adhan"
-            let isEnabled = upcoming.isIqama ? settings.showIqamaCountdown : settings.showAdhanCountdown
-            
-            if isEnabled {
-                let timeString = upcoming.formattedTimeRemaining(from: now)
-                menuBarTitle = "\(timeString): \(prayer.rawValue) \(eventType)"
-            } else {
-                menuBarTitle = ""
-            }
-        } else {
-            menuBarTitle = ""
-        }
-    }
-    
-    // MARK: - Refresh
-    func refresh() async {
-        await fetchPrayerTimes()
+}
+
+private struct CacheEntry: Codable {
+    let location: ResolvedLocation
+    let results: [PrayerFetchResult]
+}
+
+private extension PrayerCalculationSettings {
+    var cacheID: String {
+        let adjustments = self.adjustments.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue)=\($0.value)" }.joined(separator: ",")
+        let iqama = iqamaOffsets.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue)=\($0.value)" }.joined(separator: ",")
+        return "\(method.rawValue)-\(school)-\(highLatitudeRule.rawValue)-\(adjustments)-\(iqama)"
     }
 }

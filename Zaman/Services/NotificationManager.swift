@@ -1,112 +1,172 @@
-//
-//  NotificationManager.swift
-//  Zaman
-//
-//  Created by Danyal Faheem on 25/01/2026.
-//
-
-import Foundation
 import Combine
+import Foundation
 import UserNotifications
 
-class NotificationManager: ObservableObject {
+@MainActor
+final class NotificationManager: ObservableObject {
     static let shared = NotificationManager()
-    
-    @Published var isAuthorized = false
-    
-    private init() {
-        checkAuthorization()
+
+    @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
+    @Published private(set) var isAuthorized = false
+    @Published private(set) var error: String?
+
+    private var scheduleGeneration = 0
+    private var reconcileTask: Task<Void, Never>?
+    private let center: UNUserNotificationCenter
+    private let checkOnInit: Bool
+    private let schedulingEnabled: Bool
+    private let addRequest: (UNNotificationRequest, @escaping (Error?) -> Void) -> Void
+    private let removePending: () -> Void
+    private let removeDelivered: () -> Void
+
+    init(
+        center: UNUserNotificationCenter = .current(),
+        checkAuthorizationOnInit: Bool = true,
+        addRequest: ((UNNotificationRequest, @escaping (Error?) -> Void) -> Void)? = nil,
+        removePending: (() -> Void)? = nil,
+        removeDelivered: (() -> Void)? = nil,
+        authorizationOverride: Bool? = nil
+    ) {
+        self.center = center
+        checkOnInit = checkAuthorizationOnInit
+        schedulingEnabled = checkAuthorizationOnInit || authorizationOverride != nil
+        isAuthorized = authorizationOverride ?? false
+        self.addRequest = addRequest ?? { request, completion in center.add(request, withCompletionHandler: completion) }
+        self.removePending = removePending ?? { center.removeAllPendingNotificationRequests() }
+        self.removeDelivered = removeDelivered ?? { center.removeAllDeliveredNotifications() }
+        if checkOnInit { refreshAuthorization() }
     }
-    
-    // MARK: - Authorization
+
     func requestAuthorization() async -> Bool {
+        guard checkOnInit else { return false }
         do {
-            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            await MainActor.run {
-                self.isAuthorized = granted
-            }
+            let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            refreshAuthorization()
             return granted
         } catch {
-            print("Notification authorization error: \(error)")
+            self.error = error.localizedDescription
             return false
         }
     }
-    
-    func checkAuthorization() {
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            DispatchQueue.main.async {
-                self.isAuthorized = settings.authorizationStatus == .authorized
+
+    func refreshAuthorization() {
+        guard checkOnInit else { return }
+        center.getNotificationSettings { [weak self] settings in
+            let status = settings.authorizationStatus
+            Task { @MainActor [weak self] in
+                self?.authorizationStatus = status
+                self?.isAuthorized = status == .authorized || status == .provisional
             }
         }
     }
-    
-    // MARK: - Schedule Notifications
+
+    func scheduleNotifications(for days: [PrayerDay], settings: SettingsManager, locationID: String, now: Date = Date()) {
+        schedule(
+            days: days,
+            adhanEnabled: settings.adhanNotificationsEnabled,
+            iqamaEnabled: settings.iqamaNotificationsEnabled,
+            locationID: locationID,
+            now: now
+        )
+    }
+
+    private func schedule(days: [PrayerDay], adhanEnabled: Bool, iqamaEnabled: Bool, locationID: String, now: Date) {
+        scheduleGeneration += 1
+        let generation = scheduleGeneration
+        guard schedulingEnabled else { return }
+        let events = days.flatMap { day in
+            day.prayerTimes.flatMap { prayer -> [(PrayerType, Date, Bool)] in
+                guard prayer.type != .sunrise else { return [] }
+                var values: [(PrayerType, Date, Bool)] = []
+                if adhanEnabled { values.append((prayer.type, prayer.adhanTime, false)) }
+                if let iqama = prayer.iqamaTime, iqamaEnabled { values.append((prayer.type, iqama, true)) }
+                return values
+            }
+        }
+
+        let requests = events.compactMap { prayer, time, isIqama -> UNNotificationRequest? in
+            guard time > now else { return nil }
+            let event = NotificationEvent(prayer: prayer, time: time, isIqama: isIqama, locationID: locationID)
+            let content = UNMutableNotificationContent()
+            content.title = "\(prayer.rawValue) \(isIqama ? "Iqama" : "Adhan")"
+            content.body = isIqama ? "It's time for \(prayer.rawValue) Iqama" : "It's time for \(prayer.rawValue) prayer"
+            content.sound = .default
+            content.categoryIdentifier = "PRAYER_TIME"
+            return UNNotificationRequest(
+                identifier: event.identifier,
+                content: content,
+                trigger: UNCalendarNotificationTrigger(dateMatching: Self.utcComponents(for: time), repeats: false)
+            )
+        }
+        enqueue { [weak self] in
+            guard let self, self.scheduleGeneration == generation else { return }
+            self.removePending()
+            guard self.isAuthorized else { return }
+            var firstError: Error?
+            for request in requests {
+                guard self.scheduleGeneration == generation else { return }
+                if let error = await self.add(request) {
+                    firstError = firstError ?? error
+                }
+            }
+            guard self.scheduleGeneration == generation else { return }
+            self.error = firstError?.localizedDescription
+        }
+    }
+
     func scheduleNotifications(for prayerTimes: [PrayerTime], settings: SettingsManager) {
-        // Remove all pending notifications first
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        
-        guard isAuthorized else { return }
-        
-        for prayerTime in prayerTimes {
-            // Skip sunrise as it's not a prayer
-            if prayerTime.type == .sunrise { continue }
-            
-            // Schedule Adhan notification
-            if settings.adhanNotificationsEnabled {
-                scheduleNotification(
-                    for: prayerTime.type,
-                    at: prayerTime.adhanTime,
-                    isIqama: false
-                )
-            }
-            
-            // Schedule Iqama notification
-            if settings.iqamaNotificationsEnabled, let iqamaTime = prayerTime.iqamaTime {
-                scheduleNotification(
-                    for: prayerTime.type,
-                    at: iqamaTime,
-                    isIqama: true
-                )
-            }
-        }
+        scheduleNotifications(
+            for: [PrayerDay(date: Date(), prayerTimes: prayerTimes)],
+            settings: settings,
+            locationID: "legacy"
+        )
     }
-    
-    private func scheduleNotification(for prayer: PrayerType, at time: Date, isIqama: Bool) {
-        // Don't schedule if time has passed
-        guard time > Date() else { return }
-        
-        let content = UNMutableNotificationContent()
-        
-        if isIqama {
-            content.title = "\(prayer.rawValue) Iqama"
-            content.body = "It's time for \(prayer.rawValue) Iqama"
-        } else {
-            content.title = "\(prayer.rawValue) Adhan"
-            content.body = "It's time for \(prayer.rawValue) prayer"
-        }
-        
-        content.sound = .default
-        content.categoryIdentifier = "PRAYER_TIME"
-        
-        let calendar = Calendar.current
-        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: time)
-        
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-        
-        let identifier = isIqama ? "\(prayer.rawValue)-iqama" : "\(prayer.rawValue)-adhan"
-        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
-        
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error = error {
-                print("Failed to schedule notification: \(error)")
-            }
-        }
-    }
-    
-    // MARK: - Remove All Notifications
+
     func removeAllNotifications() {
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        scheduleGeneration += 1
+        guard schedulingEnabled else { return }
+        enqueue { [weak self] in
+            guard let self else { return }
+            self.removePending()
+            self.removeDelivered()
+        }
     }
+
+    private func enqueue(_ operation: @escaping @MainActor () async -> Void) {
+        let previous = reconcileTask
+        reconcileTask = Task { @MainActor [weak self] in
+            await previous?.value
+            guard self != nil else { return }
+            await operation()
+        }
+    }
+
+    private func add(_ request: UNNotificationRequest) async -> Error? {
+        await withCheckedContinuation { continuation in
+            addRequest(request) { error in
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
+    static func utcComponents(for date: Date) -> DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        components.timeZone = .gmt
+        return components
+    }
+
 }
 
+private struct NotificationEvent {
+    let prayer: PrayerType
+    let time: Date
+    let isIqama: Bool
+    let locationID: String
+
+    var identifier: String {
+        let stamp = Int(time.timeIntervalSince1970)
+        return "zaman.\(locationID).\(prayer.rawValue).\(isIqama ? "iqama" : "adhan").\(stamp)"
+    }
+}

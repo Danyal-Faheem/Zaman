@@ -81,6 +81,8 @@ jobs:
           SIGNATURE=$(codesign -dvv "$APP" 2>&1)
           printf '%s\n' "$SIGNATURE" | grep -Fqx 'Signature=adhoc'
           codesign -d --entitlements :- "$APP" 2>/dev/null > entitlements.plist
+          GET_TASK_ALLOW=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.get-task-allow" entitlements.plist 2>/dev/null || true)
+          test -z "$GET_TASK_ALLOW" || test "$GET_TASK_ALLOW" = false
           for entitlement in \
             com.apple.security.app-sandbox \
             com.apple.security.network.client \

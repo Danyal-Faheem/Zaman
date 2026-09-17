@@ -1,380 +1,87 @@
-//
-//  ZamanUITests.swift
-//  ZamanUITests
-//
-//  Created by Danyal Faheem on 25/01/2026.
-//
-
 import XCTest
 
 final class ZamanUITests: XCTestCase {
-    
-    var app: XCUIApplication!
-    
+    private var app: XCUIApplication!
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launchEnvironment["UITESTING"] = "1"
         app.launch()
+        app.activate()
+        app.typeKey(",", modifierFlags: .command)
     }
-    
+
     override func tearDownWithError() throws {
+        app.terminate()
         app = nil
     }
-    
-    // MARK: - Menu Bar Tests
-    
-    func testMenuBarIconExists() throws {
-        // Since this is a menu bar app, we need to check if the app launched
-        XCTAssertTrue(app.exists)
+
+    private var window: XCUIElement {
+        let result = app.windows.firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        return result
     }
-    
-    // MARK: - Popup View Tests
-    
-    func testPopupViewElements() throws {
-        // Wait for the popup to be accessible
-        let popup = app.windows.firstMatch
-        
-        // Check header exists
-        let headerText = popup.staticTexts["Zaman"]
-        XCTAssertTrue(headerText.waitForExistence(timeout: 5))
-        
-        // Check settings button exists
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "label CONTAINS 'Settings' OR identifier CONTAINS 'gear'")).firstMatch
-        XCTAssertTrue(settingsButton.exists || popup.buttons.count > 0)
+
+    private func loginToggle() -> XCUIElement {
+        let toggle = app.switches["Launch at Login"]
+        let scrollView = app.scrollViews.firstMatch
+        for _ in 0..<5 {
+            if toggle.isHittable { break }
+            if scrollView.exists { scrollView.swipeUp() }
+        }
+        return toggle
     }
-    
-    func testLocationSelector() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Check for country picker
-        let countryPicker = popup.popUpButtons.matching(NSPredicate(format: "identifier == 'Country' OR title CONTAINS 'United'")).firstMatch
-        
-        if countryPicker.exists {
-            // Verify picker is interactable
-            XCTAssertTrue(countryPicker.isEnabled)
+
+    func testFixtureShowsPrayerTimesAndRefresh() throws {
+        let view = window
+        XCTAssertTrue(view.staticTexts["Zaman"].exists)
+        for prayer in ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"] {
+            let row = view.descendants(matching: .any)["prayer-row-\(prayer.lowercased())"]
+            XCTAssertTrue(row.waitForExistence(timeout: 2), "Missing \(prayer)")
+            XCTAssertTrue(row.label.contains(prayer), "Wrong row label for \(prayer)")
         }
+        let refresh = view.buttons["Refresh prayer times"]
+        XCTAssertTrue(refresh.exists)
+        XCTAssertTrue(refresh.isEnabled)
+        let attachment = XCTAttachment(screenshot: view.screenshot())
+        attachment.name = "Fixture popover"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
-    
-    func testPrayerTimesListDisplayed() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Check for prayer names
-        let prayerNames = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"]
-        
-        for prayerName in prayerNames {
-            let prayerText = popup.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", prayerName)).firstMatch
-            if prayerText.exists {
-                XCTAssertTrue(prayerText.exists, "\(prayerName) should be displayed")
-            }
-        }
+
+    func testSettingsExposeLocationCalculationAndLoginControls() throws {
+        let view = window
+        let settings = view.buttons["Open settings"]
+        XCTAssertTrue(settings.exists)
+        settings.click()
+
+        XCTAssertTrue(app.staticTexts["Location"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Automatic"].exists)
+        XCTAssertTrue(app.buttons["Fixed"].exists)
+        XCTAssertTrue(app.textFields["Search city"].exists)
+        XCTAssertTrue(app.staticTexts["Prayer calculation"].exists)
+        XCTAssertTrue(app.staticTexts["Iqama offsets are personal estimates (minutes)"].exists)
+        let login = loginToggle()
+        XCTAssertTrue(login.waitForExistence(timeout: 2))
+        XCTAssertTrue(login.isHittable)
+        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        attachment.name = "Fixture settings"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
-    
-    func testRefreshButton() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Find refresh button
-        let refreshButton = popup.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Refresh'")).firstMatch
-        
-        if refreshButton.exists {
-            XCTAssertTrue(refreshButton.isEnabled)
-            
-            // Tap refresh
-            refreshButton.tap()
-            
-            // Wait a moment for refresh to complete
-            sleep(2)
-            
-            // Verify button is still enabled
-            XCTAssertTrue(refreshButton.isEnabled)
-        }
-    }
-    
-    func testQuitButton() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Find quit button
-        let quitButton = popup.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Quit'")).firstMatch
-        
-        if quitButton.exists {
-            XCTAssertTrue(quitButton.isEnabled)
-            // Don't actually tap it in tests
-        }
-    }
-    
-    // MARK: - Settings View Tests
-    
-    func testOpenSettings() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Find and tap settings button
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "identifier CONTAINS 'gear' OR label CONTAINS 'Settings'")).firstMatch
-        
-        if settingsButton.exists {
-            settingsButton.tap()
-            
-            // Wait for settings sheet to appear
-            sleep(1)
-            
-            // Check if settings window/sheet exists
-            let settingsWindow = app.windows.matching(NSPredicate(format: "title CONTAINS 'Settings' OR identifier CONTAINS 'Settings'")).firstMatch
-            
-            if settingsWindow.exists {
-                XCTAssertTrue(settingsWindow.exists)
-            }
-        }
-    }
-    
-    func testNotificationSettings() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Open settings
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "identifier CONTAINS 'gear' OR label CONTAINS 'Settings'")).firstMatch
-        
-        if settingsButton.exists {
-            settingsButton.tap()
-            sleep(1)
-            
-            // Look for notification toggles
-            let adhanToggle = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'Adhan Notifications'")).firstMatch
-            let iqamaToggle = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'Iqama Notifications'")).firstMatch
-            
-            if adhanToggle.exists {
-                XCTAssertTrue(adhanToggle.exists)
-            }
-            
-            if iqamaToggle.exists {
-                XCTAssertTrue(iqamaToggle.exists)
-            }
-        }
-    }
-    
-    func testDisplaySettings() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Open settings
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "identifier CONTAINS 'gear' OR label CONTAINS 'Settings'")).firstMatch
-        
-        if settingsButton.exists {
-            settingsButton.tap()
-            sleep(1)
-            
-            // Look for display toggles
-            let showAdhanToggle = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'Show Adhan Countdown'")).firstMatch
-            let showIqamaToggle = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'Show Iqama Countdown'")).firstMatch
-            
-            if showAdhanToggle.exists {
-                XCTAssertTrue(showAdhanToggle.exists)
-            }
-            
-            if showIqamaToggle.exists {
-                XCTAssertTrue(showIqamaToggle.exists)
-            }
-        }
-    }
-    
-    func testToggleDisplaySettings() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Open settings
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "identifier CONTAINS 'gear' OR label CONTAINS 'Settings'")).firstMatch
-        
-        if settingsButton.exists {
-            settingsButton.tap()
-            sleep(1)
-            
-            // Find and toggle Adhan countdown
-            let showAdhanToggle = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'Show Adhan Countdown'")).firstMatch
-            
-            if showAdhanToggle.exists {
-                let initialValue = showAdhanToggle.value as? String
-                
-                // Toggle it
-                showAdhanToggle.tap()
-                sleep(1)
-                
-                // Verify it changed
-                let newValue = showAdhanToggle.value as? String
-                XCTAssertNotEqual(initialValue, newValue)
-                
-                // Toggle back
-                showAdhanToggle.tap()
-                sleep(1)
-                
-                // Verify it's back to original
-                let finalValue = showAdhanToggle.value as? String
-                XCTAssertEqual(initialValue, finalValue)
-            }
-        }
-    }
-    
-    func testCloseSettings() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Open settings
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "identifier CONTAINS 'gear' OR label CONTAINS 'Settings'")).firstMatch
-        
-        if settingsButton.exists {
-            settingsButton.tap()
-            sleep(1)
-            
-            // Find close button (X button)
-            let closeButton = app.buttons.matching(NSPredicate(format: "identifier CONTAINS 'xmark' OR label CONTAINS 'Close'")).firstMatch
-            
-            if closeButton.exists {
-                closeButton.tap()
-                sleep(1)
-                
-                // Verify settings closed (main popup should be visible again)
-                XCTAssertTrue(popup.exists)
-            }
-        }
-    }
-    
-    // MARK: - Location Selection Tests
-    
-    func testCountrySelection() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Find country picker
-        let countryPicker = popup.popUpButtons.matching(NSPredicate(format: "identifier == 'Country' OR title CONTAINS 'United'")).firstMatch
-        
-        if countryPicker.exists && countryPicker.isEnabled {
-            // Click to open menu
-            countryPicker.tap()
-            sleep(1)
-            
-            // Select a different country if menu items exist
-            let menuItems = app.menuItems
-            if menuItems.count > 0 {
-                let firstMenuItem = menuItems.firstMatch
-                firstMenuItem.tap()
-                sleep(1)
-            }
-        }
-    }
-    
-    func testCitySelection() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Find city picker
-        let cityPicker = popup.popUpButtons.matching(NSPredicate(format: "identifier == 'City'")).firstMatch
-        
-        if cityPicker.exists && cityPicker.isEnabled {
-            // Click to open menu
-            cityPicker.tap()
-            sleep(1)
-            
-            // Select a city if menu items exist
-            let menuItems = app.menuItems
-            if menuItems.count > 0 {
-                let firstMenuItem = menuItems.firstMatch
-                firstMenuItem.tap()
-                sleep(2)
-                
-                // Verify popup still exists after selection
-                XCTAssertTrue(popup.exists)
-            }
-        }
-    }
-    
-    // MARK: - Prayer Times Display Tests
-    
-    func testPrayerTimesUpdate() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Tap refresh
-        let refreshButton = popup.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Refresh'")).firstMatch
-        
-        if refreshButton.exists {
-            refreshButton.tap()
-            
-            // Wait for update
-            sleep(3)
-            
-            // Check that prayer times are still displayed
-            let prayerNames = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"]
-            var foundAny = false
-            
-            for prayerName in prayerNames {
-                let prayerText = popup.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", prayerName)).firstMatch
-                if prayerText.exists {
-                    foundAny = true
-                    break
-                }
-            }
-            
-            XCTAssertTrue(foundAny, "At least one prayer time should be displayed")
-        }
-    }
-    
-    func testHijriDateDisplayed() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        // Look for Hijri date indicator (should contain Arabic month names or 'H')
-        let hijriMonths = ["Muharram", "Safar", "Rabi", "Jumada", "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhul"]
-        
-        var foundHijri = false
-        for month in hijriMonths {
-            let hijriText = popup.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", month)).firstMatch
-            if hijriText.exists {
-                foundHijri = true
-                break
-            }
-        }
-        
-        // Alternative: check for 'H' suffix in dates
-        if !foundHijri {
-            let hSuffix = popup.staticTexts.containing(NSPredicate(format: "label CONTAINS 'H'")).firstMatch
-            if hSuffix.exists {
-                foundHijri = true
-            }
-        }
-        
-        // Note: Test might fail if date hasn't loaded yet
-        if foundHijri {
-            XCTAssertTrue(foundHijri, "Hijri date should be displayed")
-        }
-    }
-    
-    // MARK: - Performance Tests
-    
-    func testLaunchPerformance() throws {
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
-        }
-    }
-    
-    func testSettingsOpenPerformance() throws {
-        let popup = app.windows.firstMatch
-        XCTAssertTrue(popup.waitForExistence(timeout: 5))
-        
-        let settingsButton = popup.buttons.matching(NSPredicate(format: "identifier CONTAINS 'gear' OR label CONTAINS 'Settings'")).firstMatch
-        
-        if settingsButton.exists {
-            measure {
-                settingsButton.tap()
-                sleep(1)
-                
-                // Close settings
-                let closeButton = app.buttons.matching(NSPredicate(format: "identifier CONTAINS 'xmark' OR label CONTAINS 'Close'")).firstMatch
-                if closeButton.exists {
-                    closeButton.tap()
-                    sleep(1)
-                }
-            }
-        }
+
+    func testLocationModeCanBeChangedAndSearchIsKeyboardReachable() throws {
+        let view = window
+        view.buttons["Open settings"].click()
+        let fixed = app.buttons["Fixed"]
+        XCTAssertTrue(fixed.waitForExistence(timeout: 2))
+        fixed.click()
+        let search = app.textFields["Search city"]
+        XCTAssertTrue(search.exists)
+        search.click()
+        search.typeText("Tokyo")
+        XCTAssertTrue(search.value as? String == "Tokyo")
     }
 }

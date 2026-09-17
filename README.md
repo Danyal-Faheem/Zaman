@@ -11,7 +11,7 @@ A native macOS menu bar application for Islamic prayer times. Zaman can use your
 ### 🌍 Smart Location Detection
 - **Location Modes**: Choose Automatic with macOS location services or Fixed with a saved city
 - **Searchable Cities**: Search with macOS MapKit and save the selected city's coordinates and timezone
-- **Bundled Cities**: Includes a curated city list for quick selection and migration
+- **Bundled Cities**: Includes a curated city list for migration and defaults
 - **Persistent Settings**: Your location choice is saved across app relaunches
 
 ### 🕌 Prayer Times

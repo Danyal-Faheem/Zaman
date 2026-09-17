@@ -1,301 +1,220 @@
-//
-//  MenuBarPopupView.swift
-//  Zaman
-//
-//  Created by Danyal Faheem on 25/01/2026.
-//
-
 import SwiftUI
+import AppKit
 
 struct MenuBarPopupView: View {
     @ObservedObject var viewModel: PrayerTimesViewModel
+    @ObservedObject private var settings: SettingsManager
+    private let notificationManager: NotificationManager
+    private let locationManager: LocationManager
     @State private var showSettings = false
-    @Environment(\.colorScheme) var colorScheme
-    
+
+    init(viewModel: PrayerTimesViewModel, settings: SettingsManager = .shared, notificationManager: NotificationManager = .shared, locationManager: LocationManager = .shared) {
+        self.viewModel = viewModel
+        _settings = ObservedObject(wrappedValue: settings)
+        self.notificationManager = notificationManager
+        self.locationManager = locationManager
+    }
+
+    private var selectedTimezone: TimeZone {
+        if let identifier = viewModel.selectedLocation?.timezone, let timezone = TimeZone(identifier: identifier) { return timezone }
+        if let identifier = settings.selectedLocation?.timezone, let timezone = TimeZone(identifier: identifier) { return timezone }
+        if let city = viewModel.selectedCity, let timezone = TimeZone(identifier: city.timezone) { return timezone }
+        return .current
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Header
             headerView
-            
             Divider()
-            
-            // Location Selector
             locationSelector
-            
+            if let error = viewModel.error { statusBanner(error, isError: true) }
+            else if viewModel.isStale { statusBanner("Offline — showing cached prayer times", isError: false) }
             Divider()
-            
-            // Next Prayer Countdown
             nextPrayerView
-            
             Divider()
-            
-            // Prayer Times List
             prayerTimesListView
-            
             Divider()
-            
-            // Footer
             footerView
         }
         .frame(width: 320)
         .background(.regularMaterial)
         .sheet(isPresented: $showSettings) {
-            SettingsView()
+            SettingsView(
+                onSelectLocation: { viewModel.selectResolvedLocation($0) },
+                onRetryLocation: { viewModel.setAutomaticLocation() },
+                settings: settings,
+                notificationManager: notificationManager,
+                locationManager: locationManager
+            )
         }
     }
-    
-    // MARK: - Header
+
     private var headerView: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Zaman")
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                
-                Text(viewModel.hijriDate)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                
-                Text(viewModel.gregorianDate)
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+                Text("Zaman").font(.headline.weight(.semibold))
+                if !viewModel.hijriDate.isEmpty { Text(viewModel.hijriDate).font(.caption).foregroundStyle(.secondary) }
+                Text(viewModel.gregorianDate).font(.caption2).foregroundStyle(.secondary)
+                if let last = viewModel.lastUpdated ?? settings.lastFetchDate {
+                    Text("Updated \(last.formatted(.relative(presentation: .named)))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                if let method = viewModel.currentMethodName {
+                    Text("Method: \(method)").font(.caption2).foregroundStyle(.secondary)
+                }
             }
-            
             Spacer()
-            
-            Button(action: { showSettings = true }) {
-                Image(systemName: "gearshape.fill")
-                    .font(.title3)
-                    .foregroundColor(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Settings")
-        }
-        .padding()
+            Button("Settings", systemImage: "gearshape.fill") { showSettings = true }
+                .labelStyle(.iconOnly).buttonStyle(.plain).help("Settings")
+                .accessibilityLabel("Open settings")
+                .keyboardShortcut(",", modifiers: .command)
+        }.padding()
     }
-    
-    // MARK: - Location Selector
+
     private var locationSelector: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Image(systemName: "location.fill")
-                    .foregroundColor(.accentColor)
-                
-                Text(viewModel.currentLocationText)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                
+                Image(systemName: settings.locationMode == .automatic ? "location.fill" : "mappin.and.ellipse")
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(viewModel.selectedLocation?.label ?? settings.selectedLocation?.label ?? viewModel.currentLocationText).font(.subheadline.weight(.medium))
+                    Text(selectedTimezone.identifier).font(.caption2).foregroundStyle(.secondary)
+                }
                 Spacer()
             }
-            
-            HStack(spacing: 12) {
-                // Country Picker
-                Picker("Country", selection: $viewModel.selectedCountryCode) {
-                    ForEach(viewModel.countries) { country in
-                        Text(country.name).tag(country.id)
+            if settings.legacyLocationMigrationNeeded {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "info.circle.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Choose how Zaman should determine your location.").font(.caption)
+                        Button("Choose location mode") { showSettings = true }
+                            .buttonStyle(.link).font(.caption.weight(.medium))
                     }
-                }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .onChange(of: viewModel.selectedCountryCode) { _, newValue in
-                    viewModel.onCountryChanged(newValue)
-                }
-                
-                // City Picker
-                Picker("City", selection: $viewModel.selectedCityName) {
-                    ForEach(viewModel.currentCities) { city in
-                        Text(city.name).tag(city.name)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .onChange(of: viewModel.selectedCityName) { _, newValue in
-                    viewModel.onCityChanged(newValue)
-                }
-            }
-        }
-        .padding()
-    }
-    
-    // MARK: - Next Prayer View
-    private var nextPrayerView: some View {
-        VStack(spacing: 8) {
-            if let upcoming = viewModel.upcomingEvent {
-                let now = Date()
-                let isAdhanDisplayPeriod = {
-                    if case .adhan = upcoming.type {
-                        return now >= upcoming.time && now < upcoming.time.addingTimeInterval(60)
-                    }
-                    return false
-                }()
-                
-                HStack {
-                    Image(systemName: upcoming.prayerType.icon)
-                        .font(.title2)
-                        .foregroundColor(prayerColor(for: upcoming.prayerType))
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        if isAdhanDisplayPeriod {
-                            // During Adhan - just show the name
-                            Text(upcoming.displayName)
-                                .font(.title2)
-                                .fontWeight(.bold)
-                                .foregroundColor(.accentColor)
-                        } else {
-                            // Before Adhan or during Iqama countdown
-                            Text("Next: \(upcoming.displayName)")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                            
-                            Text(upcoming.formattedTimeRemaining())
-                                .font(.title2)
-                                .fontWeight(.bold)
-                                .foregroundColor(.accentColor)
-                        }
-                    }
-                    
                     Spacer()
                 }
-            } else {
-                Text("All prayers completed for today")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                .padding(8)
+                .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
             }
-        }
-        .padding()
-        .background(.thickMaterial)
+            if settings.locationMode == .fixed {
+                Button("Change city…") { showSettings = true }
+                    .buttonStyle(.borderless).accessibilityLabel("Change city")
+            } else {
+                Text("Automatic location").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding()
     }
-    
-    // MARK: - Prayer Times List
+
+    private var nextPrayerView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let nextPrayer = viewModel.nextPrayer {
+                let upcoming = UpcomingEvent(type: .adhan(nextPrayer.type), time: nextPrayer.adhanTime)
+                HStack(spacing: 10) {
+                    Image(systemName: upcoming.prayerType.icon).font(.title2).foregroundStyle(prayerColor(for: upcoming.prayerType)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(upcoming.isIqama ? "Next Iqama" : "Next prayer").font(.caption).foregroundStyle(.secondary)
+                        Text(upcoming.prayerType.rawValue).font(.title3.weight(.semibold))
+                        Text(upcoming.formattedTimeRemaining()).font(.title2.weight(.bold)).foregroundStyle(Color.accentColor)
+                    }
+                    Spacer()
+                    Text(upcoming.isIqama ? "Iqama" : "Adhan").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                }
+            } else {
+                if let fajr = tomorrowFajr {
+                    HStack {
+                        Label("Tomorrow’s Fajr", systemImage: "sunrise.fill").font(.subheadline)
+                        Spacer()
+                        Text(fajr.formattedAdhanTime(in: selectedTimezone)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    }
+                } else {
+                    Label("Next prayer unavailable", systemImage: "clock.badge.exclamationmark").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }.padding().background(.thickMaterial)
+    }
+
     private var prayerTimesListView: some View {
         VStack(spacing: 0) {
-            ForEach(viewModel.prayerTimes) { prayerTime in
-                PrayerTimeRow(prayerTime: prayerTime, upcomingEvent: viewModel.upcomingEvent)
-                
-                if prayerTime.type != .isha {
-                    Divider()
-                        .padding(.horizontal)
+            if viewModel.isLoading && viewModel.prayerTimes.isEmpty {
+                ProgressView("Loading prayer times…").padding()
+            } else if viewModel.prayerTimes.isEmpty {
+                Label("Prayer times unavailable", systemImage: "wifi.slash").font(.subheadline).foregroundStyle(.secondary).padding()
+            } else {
+                ForEach(viewModel.prayerTimes) { prayer in
+                    PrayerTimeRow(prayerTime: prayer, nextPrayer: viewModel.nextPrayer, timezone: selectedTimezone)
+                    if prayer.type != .isha { Divider().padding(.horizontal) }
                 }
             }
-        }
-        .padding(.vertical, 8)
+        }.padding(.vertical, 8)
     }
-    
-    // MARK: - Footer
+
     private var footerView: some View {
         HStack {
-            Button(action: {
-                Task {
-                    await viewModel.fetchPrayerTimes()
-                }
-            }) {
-                HStack(spacing: 4) {
-                    Image(systemName: viewModel.isLoading ? "arrow.trianglehead.2.clockwise.rotate.90" : "arrow.clockwise")
-                        .symbolEffect(.rotate, isActive: viewModel.isLoading)
-                    Text("Refresh")
-                        .font(.caption)
-                }
-            }
-            .buttonStyle(.plain)
-            .foregroundColor(.secondary)
-            .disabled(viewModel.isLoading)
-            
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await viewModel.fetchPrayerTimes() } }
+                .labelStyle(.titleAndIcon).buttonStyle(.plain).foregroundStyle(.secondary)
+                .disabled(viewModel.isLoading).accessibilityLabel("Refresh prayer times")
+                .keyboardShortcut("r", modifiers: .command)
             Spacer()
-            
-            Button(action: {
-                NSApplication.shared.terminate(nil)
-            }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "power")
-                    Text("Quit")
-                        .font(.caption)
-                }
-            }
-            .buttonStyle(.plain)
-            .foregroundColor(.secondary)
-        }
-        .padding()
+            Button("Quit", systemImage: "power") { NSApplication.shared.terminate(nil) }
+                .labelStyle(.titleAndIcon).buttonStyle(.plain).foregroundStyle(.secondary)
+                .accessibilityLabel("Quit Zaman")
+        }.font(.caption).padding()
     }
-    
-    // MARK: - Helper
+
+    private func statusBanner(_ message: String, isError: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "wifi.slash").foregroundStyle(.orange)
+            Text(message).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button("Retry") { Task { await viewModel.fetchPrayerTimes() } }.font(.caption).buttonStyle(.borderless)
+        }.padding(.horizontal).padding(.vertical, 8).accessibilityElement(children: .combine)
+    }
+
+    private var tomorrowFajr: PrayerTime? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = selectedTimezone
+        let today = calendar.startOfDay(for: Date())
+        return viewModel.prayerDays.first(where: { $0.date > today })?.prayerTimes.first(where: { $0.type == .fajr })
+    }
+
     private func prayerColor(for type: PrayerType) -> Color {
-        switch type {
-        case .fajr: return .indigo
-        case .sunrise: return .orange
-        case .dhuhr: return .yellow
-        case .asr: return .orange
-        case .maghrib: return .pink
-        case .isha: return .purple
-        }
+        switch type { case .fajr: .indigo; case .sunrise: .orange; case .dhuhr: .yellow; case .asr: .orange; case .maghrib: .pink; case .isha: .purple }
     }
 }
 
-// MARK: - Prayer Time Row
 struct PrayerTimeRow: View {
     let prayerTime: PrayerTime
-    let upcomingEvent: UpcomingEvent?
-    
-    private var isNextPrayer: Bool {
-        guard let upcoming = upcomingEvent else { return false }
-        return upcoming.prayerType == prayerTime.type
-    }
-    
-    private var isPassed: Bool {
-        return prayerTime.adhanTime < Date() && !(prayerTime.iqamaTime ?? Date.distantPast > Date())
-    }
-    
+    let nextPrayer: PrayerTime?
+    var timezone: TimeZone = .current
+
+    private var isNextPrayer: Bool { nextPrayer?.id == prayerTime.id }
+    private var isPassed: Bool { prayerTime.adhanTime < Date() && (prayerTime.iqamaTime ?? .distantPast) < Date() }
+
     var body: some View {
         HStack(spacing: 12) {
-            // Icon
-            Image(systemName: prayerTime.type.icon)
-                .font(.title3)
-                .foregroundColor(iconColor)
-                .frame(width: 28)
-            
-            // Prayer Name
+            Image(systemName: prayerTime.type.icon).font(.title3).foregroundStyle(iconColor).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(prayerTime.type.rawValue)
-                    .font(.subheadline)
-                    .fontWeight(isNextPrayer ? .semibold : .regular)
-                    .foregroundColor(isPassed ? .secondary : .primary)
-                
-                if let iqamaTime = prayerTime.formattedIqamaTime {
-                    Text("Iqama: \(iqamaTime)")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                HStack(spacing: 5) {
+                    Text(prayerTime.type.rawValue).font(.subheadline.weight(isNextPrayer ? .semibold : .regular))
+                    if isNextPrayer { Text("NEXT").font(.caption2.weight(.bold)).foregroundStyle(Color.accentColor).accessibilityLabel("Next prayer") }
+                    if isPassed { Text("Passed").font(.caption2).foregroundStyle(.secondary) }
                 }
+                if let iqama = prayerTime.formattedIqamaTime(in: timezone) { Text("Iqama: \(iqama)").font(.caption2).foregroundStyle(.secondary) }
             }
-            
             Spacer()
-            
-            // Time
-            Text(prayerTime.formattedAdhanTime)
-                .font(.subheadline)
-                .fontWeight(isNextPrayer ? .semibold : .regular)
-                .foregroundColor(isPassed ? .secondary : .primary)
+            Text(prayerTime.formattedAdhanTime(in: timezone)).font(.subheadline.weight(isNextPrayer ? .semibold : .regular)).monospacedDigit()
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(isNextPrayer ? Color.accentColor.opacity(0.1) : Color.clear)
-        .cornerRadius(8)
+        .padding(.horizontal).padding(.vertical, 8)
+        .background(isNextPrayer ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(prayerTime.type.rawValue), \(prayerTime.formattedAdhanTime(in: timezone))\(isNextPrayer ? ", next prayer" : "")\(isPassed ? ", passed" : "")")
+        .accessibilityIdentifier("prayer-row-\(prayerTime.type.rawValue.lowercased())")
     }
-    
-    private var iconColor: Color {
-        if isPassed {
-            return .secondary
-        }
-        
-        switch prayerTime.type {
-        case .fajr: return .indigo
-        case .sunrise: return .orange
-        case .dhuhr: return .yellow
-        case .asr: return .orange
-        case .maghrib: return .pink
-        case .isha: return .purple
-        }
+
+    private var iconColor: Color { isPassed ? .secondary : prayerColor }
+    private var prayerColor: Color {
+        switch prayerTime.type { case .fajr: .indigo; case .sunrise: .orange; case .dhuhr: .yellow; case .asr: .orange; case .maghrib: .pink; case .isha: .purple }
     }
 }
 
-#Preview {
-    MenuBarPopupView(viewModel: PrayerTimesViewModel())
-}
+#Preview { MenuBarPopupView(viewModel: PrayerTimesViewModel()) }

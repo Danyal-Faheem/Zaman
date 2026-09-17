@@ -13,23 +13,36 @@ struct ZamanApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     var body: some Scene {
-        // Empty settings window (required for menu bar only apps)
         Settings {
-            EmptyView()
+            if AppDelegate.isUITesting {
+                ContentView()
+            } else {
+                EmptyView()
+            }
         }
     }
 }
 
 // MARK: - App Delegate
 class AppDelegate: NSObject, NSApplicationDelegate {
+    static var isUITesting: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return ProcessInfo.processInfo.arguments.contains("--uitesting") || environment["UITESTING"] == "1"
+    }
+    static var isUnitTesting: Bool {
+        !isUITesting && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
-    private var viewModel = PrayerTimesViewModel()
+    private var viewModel: PrayerTimesViewModel?
     private var eventMonitor: EventMonitor?
     
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !Self.isUITesting && !Self.isUnitTesting else { return }
         // Hide dock icon
         NSApp.setActivationPolicy(.accessory)
+
+        viewModel = PrayerTimesViewModel()
         
         // Create status item
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -49,7 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentSize = NSSize(width: 320, height: 500)
         popover.behavior = .transient
         popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: MenuBarPopupView(viewModel: viewModel))
+        popover.contentViewController = NSHostingController(rootView: MenuBarPopupView(viewModel: viewModel!))
         
         // Setup event monitor to close popover when clicking outside
         eventMonitor = EventMonitor(mask: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -63,7 +76,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Load initial data
         Task {
-            await viewModel.loadData()
+            await viewModel?.loadData()
         }
     }
     
@@ -72,9 +85,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             DispatchQueue.main.async {
-                if let button = self.statusItem.button {
-                    if self.viewModel.showCountdown && !self.viewModel.menuBarTitle.isEmpty {
-                        button.title = " \(self.viewModel.menuBarTitle)"
+                if let button = self.statusItem.button, let viewModel = self.viewModel {
+                    if viewModel.showCountdown && !viewModel.menuBarTitle.isEmpty {
+                        button.title = " \(viewModel.menuBarTitle)"
                     } else {
                         button.title = ""
                     }

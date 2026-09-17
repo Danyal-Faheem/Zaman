@@ -25,7 +25,7 @@ final class ZamanUITests: XCTestCase {
     }
 
     private func loginToggle() -> XCUIElement {
-        let toggle = app.switches["Launch at Login"]
+        let toggle = app.checkBoxes["Launch at Login"]
         let scrollView = app.scrollViews.firstMatch
         for _ in 0..<5 {
             if toggle.isHittable { break }
@@ -40,7 +40,8 @@ final class ZamanUITests: XCTestCase {
         for prayer in ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"] {
             let row = view.descendants(matching: .any)["prayer-row-\(prayer.lowercased())"]
             XCTAssertTrue(row.waitForExistence(timeout: 2), "Missing \(prayer)")
-            XCTAssertTrue(row.label.contains(prayer), "Wrong row label for \(prayer)")
+            let rowText = row.value as? String ?? row.label
+            XCTAssertTrue(rowText.contains(prayer), "Wrong row content for \(prayer)")
         }
         let refresh = view.buttons["Refresh prayer times"]
         XCTAssertTrue(refresh.exists)
@@ -58,15 +59,15 @@ final class ZamanUITests: XCTestCase {
         settings.click()
 
         XCTAssertTrue(app.staticTexts["Location"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.buttons["Automatic"].exists)
-        XCTAssertTrue(app.buttons["Fixed"].exists)
+        XCTAssertTrue(app.radioButtons["Automatic"].exists)
+        XCTAssertTrue(app.radioButtons["Fixed"].exists)
         XCTAssertTrue(app.textFields["Search city"].exists)
         XCTAssertTrue(app.staticTexts["Prayer calculation"].exists)
         XCTAssertTrue(app.staticTexts["Iqama offsets are personal estimates (minutes)"].exists)
         let login = loginToggle()
         XCTAssertTrue(login.waitForExistence(timeout: 2))
         XCTAssertTrue(login.isHittable)
-        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let attachment = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
         attachment.name = "Fixture settings"
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -75,7 +76,7 @@ final class ZamanUITests: XCTestCase {
     func testLocationModeCanBeChangedAndSearchIsKeyboardReachable() throws {
         let view = window
         view.buttons["Open settings"].click()
-        let fixed = app.buttons["Fixed"]
+        let fixed = app.radioButtons["Fixed"]
         XCTAssertTrue(fixed.waitForExistence(timeout: 2))
         fixed.click()
         let search = app.textFields["Search city"]

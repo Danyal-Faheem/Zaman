@@ -57,15 +57,15 @@ When I change my location from Dubai to London, the prayer times don't update im
 
 **Steps to Reproduce:**
 1. Launch Zaman with Dubai selected
-2. Open settings and change country to United Kingdom
-3. Select London from city dropdown
-4. Close settings
+2. Open Settings and switch Location to Fixed
+3. Search for London and select a result
+4. Close Settings
 
 **Expected:** Prayer times update to London times
 **Actual:** Still shows Dubai times until app restart
 
 **Environment:**
-- macOS: 14.2
+- macOS: 15.0
 - Zaman: 1.0.0
 - Initial location: Dubai, UAE
 ```
@@ -80,15 +80,13 @@ Enhancement suggestions are welcome! Please include:
 
 ### Adding New Cities/Countries
 
-To add support for new cities:
+Fixed locations use MapKit search and send the selected coordinates to Aladhan, so a new city does not need to be added to the bundled list. To add a city to that list for quick selection or migration:
 
-1. **Check Aladhan API**: Verify the city is supported
-2. **Add to CitiesData.swift**:
+1. **Add to CitiesData.swift**:
    ```swift
    City(id: "city-slug", name: "City Name", countryCode: "CC", timezone: "Region/City")
    ```
-3. **Add timezone coordinates** to LocationManager.swift (optional, for auto-detection)
-4. **Test thoroughly**: Verify prayer times are accurate
+2. **Test thoroughly**: Verify prayer times are accurate
 
 ### Submitting Code
 
@@ -106,8 +104,8 @@ We love pull requests! Here's how:
 
 ### Prerequisites
 
-- **Xcode 15.0+** with macOS SDK
-- **macOS 14.0+** for testing
+- **Xcode 26.2+** with macOS SDK
+- **macOS 15.0+** for testing
 - **Git** for version control
 - **Swift 5.0+** knowledge
 
@@ -152,23 +150,26 @@ Zaman/
 └── Zaman.entitlements
 ```
 
+To regenerate icon PNGs after editing the SVG sources, install `rsvg-convert` locally and run `./scripts/generate-assets.sh`. This is a development-only tool; CI checks the checked-in dimensions with macOS's native `sips` command.
+
 ### Running Tests
 
 ```bash
-# In Xcode: Cmd+U
+# In Xcode: Cmd+U (the shared Zaman scheme runs unit and UI targets)
 
 # Or via command line:
-xcodebuild test -scheme Zaman -destination 'platform=macOS'
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild test -project Zaman.xcodeproj -scheme Zaman -destination 'platform=macOS'
 ```
 
 ### Building
 
 ```bash
-# Debug build
-xcodebuild -project Zaman.xcodeproj -scheme Zaman -configuration Debug
+# Debug build (universal arm64 + x86_64)
+xcodebuild -project Zaman.xcodeproj -scheme Zaman -configuration Debug build
 
-# Release build
-xcodebuild -project Zaman.xcodeproj -scheme Zaman -configuration Release
+# Release build (universal arm64 + x86_64)
+xcodebuild -project Zaman.xcodeproj -scheme Zaman -configuration Release build
 ```
 
 ## 🎨 Style Guidelines
@@ -270,7 +271,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ### Format
 ```
-<type>(<scope>): <subject>
+<type>: <subject>
 
 <body>
 
@@ -290,13 +291,13 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```bash
 # Good commits
-git commit -m "feat(prayer): add hijri date display from API"
-git commit -m "fix(location): resolve timezone calculation for DST"
-git commit -m "docs(readme): update installation instructions"
-git commit -m "test(viewmodel): add tests for countdown threshold"
+git commit -m "feat: add hijri date display from API"
+git commit -m "fix: resolve timezone calculation for DST"
+git commit -m "docs: update installation instructions"
+git commit -m "test: cover the countdown threshold"
 
 # With body
-git commit -m "feat(notifications): add iqama notification support
+git commit -m "feat: add iqama notification support
 
 - Added iqamaNotificationsEnabled setting
 - Created separate notification for iqama times

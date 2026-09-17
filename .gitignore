@@ -1,0 +1,13 @@
+# Xcode and Swift build output
+build/
+DerivedData/
+*.xcresult
+
+# Per-user Xcode state
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# Release staging
+dmg_temp/
+Zaman.dmg

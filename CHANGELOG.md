@@ -8,7 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Initial release of Zaman
+- Automatic or fixed location mode with city search
+- Configurable Aladhan calculation settings and Iqama estimates
+- Offline cache for today and the next two calculated days
+- Native unit and UI test targets in the shared Xcode scheme
+- Universal macOS 15.0+ builds and ad-hoc signed DMG releases
+
+### Changed
+- Countdown window is 15 minutes
 
 ## [1.0.0] - 2026-01-25
 
@@ -16,12 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Core Features**
   - Six daily prayer times (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha)
   - Automatic location detection using CoreLocation
-  - Manual location selection from 150+ cities across 50+ countries
+  - Manual location selection from the bundled city list
   - Hijri calendar date display from Aladhan API
   - Prayer time countdown in menu bar
 
 - **Smart Countdown System**
-  - 30-minute countdown threshold
+  - 15-minute countdown threshold
   - 60-second Adhan display period (no countdown)
   - Automatic Iqama countdown after Adhan
   - Minutes-only time display format
@@ -61,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Technical Details
 - Swift 5.0
 - SwiftUI
-- macOS 14.0+ support
+- macOS 15.0+ support
 - CoreLocation integration
 - UserNotifications framework
 - Combine for reactive updates

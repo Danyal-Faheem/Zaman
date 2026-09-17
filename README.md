@@ -1,29 +1,31 @@
 # Zaman ☪️
 
-A beautiful, native macOS menu bar application for Islamic prayer times. Zaman automatically detects your location and displays accurate prayer times with countdown notifications.
+A native macOS menu bar application for Islamic prayer times. Zaman can use your location or a saved city and displays Aladhan prayer times with countdown notifications.
 
-![macOS](https://img.shields.io/badge/macOS-14.0%2B-blue)
+![macOS](https://img.shields.io/badge/macOS-15.0%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.0-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## ✨ Features
 
 ### 🌍 Smart Location Detection
-- **Automatic Location**: Uses macOS location services to auto-detect your nearest city
-- **150+ Cities**: Support for major cities across 50+ countries worldwide
-- **Manual Selection**: Choose from a comprehensive list of cities organized by country
+- **Location Modes**: Choose Automatic with macOS location services or Fixed with a saved city
+- **Searchable Cities**: Search with macOS MapKit and save the selected city's coordinates and timezone
+- **Bundled Cities**: Includes a curated city list for quick selection and migration
 - **Persistent Settings**: Your location choice is saved across app relaunches
 
 ### 🕌 Prayer Times
-- **Five Daily Prayers**: Fajr, Sunrise, Dhuhr, Asr, Maghrib, and Isha
-- **Accurate Timings**: Powered by Aladhan API
-- **Iqama Times**: Separate Adhan and Iqama times for each prayer (except Sunrise)
+- **Six Daily Timings**: Fajr, Sunrise, Dhuhr, Asr, Maghrib, and Isha
+- **Daily Timings**: Powered by the Aladhan API
+- **Iqama Estimates**: Personal minute offsets after each prayer (except Sunrise)
+- **Calculation Options**: Choose the Aladhan method, Asr school, high-latitude rule, and minute adjustments
 - **Hijri Calendar**: Displays current Islamic date alongside Gregorian date
 
 ### ⏱️ Smart Countdown
 - **Menu Bar Integration**: Prayer times display directly in your menu bar
 - **Configurable Display**: Toggle Adhan and Iqama countdowns independently
 - **Iqama Countdown**: Automatic countdown to Iqama after Adhan period
+- **15-Minute Window**: Countdown appears when the next event is within 15 minutes
 
 ### 🔔 Notifications
 - **Adhan Notifications**: Get notified when it's time for prayer
@@ -36,6 +38,7 @@ A beautiful, native macOS menu bar application for Islamic prayer times. Zaman a
 - **Compact Popup**: Quick access to all prayer times and settings
 - **Color-Coded Prayers**: Each prayer has its own distinctive color
 - **Timezone Awareness**: Shows time difference when selecting different timezones
+- **Offline Cache**: Keeps today and the next two calculated days available offline
 
 ### ⚙️ Settings
 - **Display Options**: Control what appears in the menu bar
@@ -54,7 +57,7 @@ A beautiful, native macOS menu bar application for Islamic prayer times. Zaman a
 ## 🚀 Installation
 
 ### Requirements
-- macOS 14.0 or later
+- macOS 15.0 or later
 - Location Services enabled (optional, for auto-detection)
 
 ### Build from Source
@@ -66,7 +69,8 @@ cd Zaman
 # Open in Xcode
 open Zaman.xcodeproj
 
-# Build and run (⌘+R)
+# Build and run (⌘+R), or use the shared Zaman scheme
+xcodebuild -project Zaman.xcodeproj -scheme Zaman -configuration Debug build
 ```
 
 ## 🌎 Supported Regions
@@ -78,7 +82,7 @@ UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman, Jordan, Lebanon, Syria, Iraq, I
 UK, France, Germany, Spain, Italy, Netherlands, Belgium, Sweden, Norway, Switzerland, and more
 
 ### North America
-United States (35+ cities), Canada (5+ cities), Mexico, Cuba
+United States, Canada, Mexico, Cuba
 
 ### Asia
 Pakistan, India, Bangladesh, Indonesia, Malaysia, Singapore, China, Japan, South Korea, and more
@@ -87,18 +91,17 @@ Pakistan, India, Bangladesh, Indonesia, Malaysia, Singapore, China, Japan, South
 Egypt, Morocco, Algeria, Tunisia, South Africa, Nigeria
 
 ### Oceania
-Australia (8 cities), New Zealand
+Australia, New Zealand
 
 ## 📖 Usage
 
 ### First Launch
-1. **Location Permission**: Grant location access to auto-detect your city (optional)
-2. **Manual Selection**: Or choose your country and city from the dropdowns
-3. **Configure Settings**: Set your notification and display preferences
+1. **Choose a location**: Use a saved city or select Automatic in Settings to request location access
+2. **Configure Settings**: Set your calculation, notification, display, and Iqama estimate preferences
 
 ### Menu Bar
 - **Icon Only**: Shows mosque icon when no prayer is imminent
-- **With Countdown**: Displays "Prayer Adhan/Iqama in Xm" when within 30 minutes
+- **With Countdown**: Displays "Prayer Adhan/Iqama in Xm" when within 15 minutes
 - **During Adhan**: Shows "Prayer Adhan" for 60 seconds
 
 ### Popup Window
@@ -111,6 +114,9 @@ Click the menu bar icon to see:
 
 ### Settings
 Access via the gear icon:
+- **Location**: Use automatic Mac location or search and save a fixed city
+- **Prayer calculation**: Select the Aladhan method, Asr school, high-latitude rule, and minute adjustments
+- **Iqama estimates**: Set per-prayer minute offsets; these are estimates, not mosque schedules
 - **Notifications**: Enable/disable Adhan and Iqama alerts
 - **Display**: Show/hide countdowns in menu bar
 - **General**: Launch at login preference
@@ -125,10 +131,21 @@ Access via the gear icon:
 - **Notifications**: UserNotifications framework
 - **Persistence**: UserDefaults
 
+## 🧪 Development Checks
+
+The Xcode project includes native `ZamanTests` and `ZamanUITests` targets in the shared `Zaman` scheme:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild test -project Zaman.xcodeproj -scheme Zaman -destination 'platform=macOS'
+```
+
+The app uses the Aladhan API for online refreshes. It caches today and the next two calculated days for offline use; cached data can be stale. Iqama times are user-configured estimates. Free releases are ad-hoc signed and not notarized; macOS may show a first-open warning. Verify the published SHA-256 checksum before opening a downloaded DMG. If macOS blocks the app, use System Settings → Privacy & Security → Open Anyway after verifying the download ([Apple instructions](https://support.apple.com/en-gb/102445)).
+
+To regenerate checked-in icon PNGs, install `rsvg-convert` locally and run `./scripts/generate-assets.sh`; CI only uses macOS's native `sips` command to validate their dimensions.
+
 ## 🗺️ Roadmap
 
-- [ ] Custom Iqama time adjustments
-- [ ] Multiple calculation methods support
 - [ ] Widget support
 - [ ] Prayer time history
 - [ ] Multiple location bookmarks
@@ -160,7 +177,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 🙏 Acknowledgments
 
 - Prayer times data provided by [Aladhan API](https://aladhan.com)
-- Mosque icon from [Flaticon](https://www.flaticon.com)
+- Original Zaman mosque motif rendered from the checked-in SVG source
 - Inspired by the Muslim community's need for accessible prayer time tools
 
 ## 📮 Contact

@@ -153,6 +153,7 @@ final class NotificationManager: ObservableObject {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        components.calendar = calendar
         components.timeZone = .gmt
         return components
     }

@@ -87,6 +87,7 @@ final class ZamanTests: XCTestCase {
     func testNotificationUsesUTCComponentsAndUniqueDateIdentifier() {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let components = NotificationManager.utcComponents(for: date)
+        XCTAssertEqual(components.calendar?.identifier, .gregorian)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         XCTAssertEqual(calendar.date(from: components), date)

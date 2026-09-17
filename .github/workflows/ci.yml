@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate checked-in assets
+        run: ./scripts/check-assets.sh
+
+      - name: Run unit and UI tests
+        run: |
+          xcodebuild test \
+            -project Zaman.xcodeproj \
+            -scheme Zaman \
+            -destination 'platform=macOS' \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGNING_REQUIRED=YES \
+            -resultBundlePath build/tests.xcresult

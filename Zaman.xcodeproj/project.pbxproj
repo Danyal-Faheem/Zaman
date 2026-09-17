@@ -6,20 +6,76 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		2D83ACD12F2584DB00FE979A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D83ACAB2F2584DB00FE979A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2D83ACB22F2584DB00FE979A;
+			remoteInfo = Zaman;
+		};
+		2D83ACD22F2584DB00FE979A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D83ACAB2F2584DB00FE979A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2D83ACB22F2584DB00FE979A;
+			remoteInfo = Zaman;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		2D83ACB32F2584DB00FE979A /* Zaman.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Zaman.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2D83ACB62F2584DB00FE979A /* ZamanTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ZamanTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2D83ACB72F2584DB00FE979A /* ZamanUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ZamanUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		2D83ACC8A2F2584DB00FE979A /* Exceptions for "Zaman" folder in "Zaman" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 2D83ACB22F2584DB00FE979A /* Zaman */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		2D83ACB52F2584DB00FE979A /* Zaman */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				2D83ACC8A2F2584DB00FE979A /* Exceptions for "Zaman" folder in "Zaman" target */,
+			);
 			path = Zaman;
+			sourceTree = "<group>";
+		};
+		2D83ACB82F2584DB00FE979A /* ZamanTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ZamanTests;
+			sourceTree = "<group>";
+		};
+		2D83ACB92F2584DB00FE979A /* ZamanUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ZamanUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		2D83ACB02F2584DB00FE979A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D83ACC62F2584DB00FE979A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D83ACCA2F2584DB00FE979A /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -34,6 +90,7 @@
 			children = (
 				2D83ACB52F2584DB00FE979A /* Zaman */,
 				2D83ACB42F2584DB00FE979A /* Products */,
+				2DC87802305C61670085D235 /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -41,8 +98,19 @@
 			isa = PBXGroup;
 			children = (
 				2D83ACB32F2584DB00FE979A /* Zaman.app */,
+				2D83ACB62F2584DB00FE979A /* ZamanTests.xctest */,
+				2D83ACB72F2584DB00FE979A /* ZamanUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		2DC87802305C61670085D235 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				2D83ACB82F2584DB00FE979A /* ZamanTests */,
+				2D83ACB92F2584DB00FE979A /* ZamanUITests */,
+			);
+			name = "Recovered References";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -70,6 +138,48 @@
 			productReference = 2D83ACB32F2584DB00FE979A /* Zaman.app */;
 			productType = "com.apple.product-type.application";
 		};
+		2D83ACC12F2584DB00FE979A /* ZamanTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2DC8782B305C616C0085D235 /* Build configuration list for PBXNativeTarget "ZamanTests" */;
+			buildPhases = (
+				2D83ACC52F2584DB00FE979A /* Sources */,
+				2D83ACC62F2584DB00FE979A /* Frameworks */,
+				2D83ACC72F2584DB00FE979A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2D83ACC32F2584DB00FE979A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2D83ACB82F2584DB00FE979A /* ZamanTests */,
+			);
+			name = ZamanTests;
+			productName = ZamanTests;
+			productReference = 2D83ACB62F2584DB00FE979A /* ZamanTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		2D83ACC22F2584DB00FE979A /* ZamanUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2DC8782C305C616C0085D235 /* Build configuration list for PBXNativeTarget "ZamanUITests" */;
+			buildPhases = (
+				2D83ACC92F2584DB00FE979A /* Sources */,
+				2D83ACCA2F2584DB00FE979A /* Frameworks */,
+				2D83ACCD2F2584DB00FE979A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2D83ACC42F2584DB00FE979A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2D83ACB92F2584DB00FE979A /* ZamanUITests */,
+			);
+			name = ZamanUITests;
+			productName = ZamanUITests;
+			productReference = 2D83ACB72F2584DB00FE979A /* ZamanUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -82,6 +192,14 @@
 				TargetAttributes = {
 					2D83ACB22F2584DB00FE979A = {
 						CreatedOnToolsVersion = 26.2;
+					};
+					2D83ACC12F2584DB00FE979A = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 2D83ACB22F2584DB00FE979A;
+					};
+					2D83ACC22F2584DB00FE979A = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 2D83ACB22F2584DB00FE979A;
 					};
 				};
 			};
@@ -100,12 +218,28 @@
 			projectRoot = "";
 			targets = (
 				2D83ACB22F2584DB00FE979A /* Zaman */,
+				2D83ACC12F2584DB00FE979A /* ZamanTests */,
+				2D83ACC22F2584DB00FE979A /* ZamanUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		2D83ACB12F2584DB00FE979A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D83ACC72F2584DB00FE979A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D83ACCD2F2584DB00FE979A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -122,13 +256,44 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2D83ACC52F2584DB00FE979A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D83ACC92F2584DB00FE979A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2D83ACC32F2584DB00FE979A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2D83ACB22F2584DB00FE979A /* Zaman */;
+			targetProxy = 2D83ACD12F2584DB00FE979A /* PBXContainerItemProxy */;
+		};
+		2D83ACC42F2584DB00FE979A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2D83ACB22F2584DB00FE979A /* Zaman */;
+			targetProxy = 2D83ACD22F2584DB00FE979A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		2D83ACBC2F2584DD00FE979A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -178,10 +343,10 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
-				ONLY_ACTIVE_ARCH = YES;
+				ONLY_ACTIVE_ARCH = NO;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -192,6 +357,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -235,7 +404,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -246,8 +415,14 @@
 		2D83ACBF2F2584DD00FE979A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;					CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION = YES;				CODE_SIGN_ENTITLEMENTS = Zaman/Zaman.entitlements;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION = YES;
+				CODE_SIGN_ENTITLEMENTS = Zaman/Zaman.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -278,6 +453,10 @@
 		2D83ACC02F2584DD00FE979A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION = YES;
@@ -309,6 +488,90 @@
 			};
 			name = Release;
 		};
+		2DC87827305C61670085D235 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = danyalfaheem.ZamanTests;
+				PRODUCT_NAME = ZamanTests;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Zaman.app/Contents/MacOS/Zaman";
+			};
+			name = Debug;
+		};
+		2DC87828305C61670085D235 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = danyalfaheem.ZamanTests;
+				PRODUCT_NAME = ZamanTests;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Zaman.app/Contents/MacOS/Zaman";
+			};
+			name = Release;
+		};
+		2DC87829305C61670085D235 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = danyalfaheem.ZamanUITests;
+				PRODUCT_NAME = ZamanUITests;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Zaman;
+			};
+			name = Debug;
+		};
+		2DC8782A305C61670085D235 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+					x86_64,
+				);
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = danyalfaheem.ZamanUITests;
+				PRODUCT_NAME = ZamanUITests;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Zaman;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -326,6 +589,24 @@
 			buildConfigurations = (
 				2D83ACBF2F2584DD00FE979A /* Debug */,
 				2D83ACC02F2584DD00FE979A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2DC8782B305C616C0085D235 /* Build configuration list for PBXNativeTarget "ZamanTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2DC87827305C61670085D235 /* Debug */,
+				2DC87828305C61670085D235 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2DC8782C305C616C0085D235 /* Build configuration list for PBXNativeTarget "ZamanUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2DC87829305C61670085D235 /* Debug */,
+				2DC8782A305C61670085D235 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

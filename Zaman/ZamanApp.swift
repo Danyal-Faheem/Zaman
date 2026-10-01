@@ -46,13 +46,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Create status item
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.isVisible = true
         
         if let button = statusItem.button {
-            if let image = NSImage(named: "MenuBarIcon") {
-                image.isTemplate = true // Makes it adapt to light/dark mode
-                button.image = image
-                button.imagePosition = .imageLeading
-            }
+            button.image = NSImage(named: "MenuBarIcon")
+                ?? NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: "Zaman")
+            button.image?.isTemplate = true // Makes it adapt to light/dark mode
+            button.imagePosition = .imageLeading
+            button.imageScaling = .scaleProportionallyDown
+            button.toolTip = "Zaman"
+            button.setAccessibilityLabel("Zaman")
             button.action = #selector(togglePopover)
             button.target = self
         }

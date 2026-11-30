@@ -1,3 +1,0 @@
-Zaman puts prayer times in your Mac’s menu bar. Choose automatic location or a saved city, see what’s next, and set the reminders that suit you.
-
-Free and open source for macOS 15+: https://github.com/Danyal-Faheem/Zaman

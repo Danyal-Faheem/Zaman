@@ -1,7 +1,0 @@
-# Local render and review output
-work-*/
-.hf-tmp/
-node_modules/
-*.log
-contact-sheet/
-composition/snapshots/

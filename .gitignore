@@ -11,3 +11,8 @@ xcuserdata/
 # Release staging
 dmg_temp/
 Zaman.dmg
+
+# Local agent skills and launch video outputs
+.agents/
+brag-output/
+brag-output-*/

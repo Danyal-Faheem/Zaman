@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
 ### Added
 - Automatic or fixed location mode with city search
 - Configurable Aladhan calculation settings and Iqama estimates
@@ -16,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Countdown window is 15 minutes
+
+### Fixed
+- Keep menu bar item visible reliably
+- Pin notification date components to Gregorian calendar
 
 ## [1.0.0] - 2026-01-25
 

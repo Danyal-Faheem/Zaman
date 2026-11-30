@@ -28,4 +28,4 @@ Follow Swift API Design Guidelines and use four-space indentation. Use clear Swi
 
 ## Commits and Pull Requests
 
-Use Conventional Commits, such as `fix(location): correct timezone handling` or `docs: update setup instructions`. Keep commits focused. Pull requests should describe the behavior change, identify its type, list validation performed and manual macOS testing, include screenshots for UI changes, update documentation when needed, and avoid sensitive data.
+Use Conventional Commits, such as `fix: correct timezone handling` or `docs: update setup instructions`. Keep commits focused. Pull requests should describe the behavior change, identify its type, list validation performed and manual macOS testing, include screenshots for UI changes, update documentation when needed, and avoid sensitive data.

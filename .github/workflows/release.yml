@@ -64,9 +64,9 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          APP=build/Build/Products/Release/Zaman.app
+          APP="$PWD/build/Build/Products/Release/Zaman.app"
           test -d "$APP"
-          test "$(defaults read "$APP/Contents/Info" CFBundleShortVersionString)" = "$RELEASE_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")" = "$RELEASE_VERSION"
           ARCHS=$(lipo -archs "$APP/Contents/MacOS/Zaman")
           case " $ARCHS " in
             *" arm64 "*) ;;
@@ -76,7 +76,7 @@ jobs:
             *" x86_64 "*) ;;
             *) echo "Expected x86_64, got: $ARCHS" >&2; exit 1 ;;
           esac
-          test "$(defaults read "$APP/Contents/Info" LSMinimumSystemVersion)" = "15.0"
+          test "$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist")" = "15.0"
           codesign --verify --deep --strict --verbose=2 "$APP"
           SIGNATURE=$(codesign -dvv "$APP" 2>&1)
           printf '%s\n' "$SIGNATURE" | grep -Fqx 'Signature=adhoc'
